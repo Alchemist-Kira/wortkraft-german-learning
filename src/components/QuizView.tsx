@@ -4,6 +4,7 @@ import {
   CheckCircle,
   Ear,
   Metronome,
+  PuzzlePiece,
   Repeat,
   SpeakerHigh,
   XCircle,
@@ -15,18 +16,61 @@ import type { CategoryId, CefrLevel, WordEntry } from '../types/vocab';
 interface QuizViewProps {
   speechSupported: boolean;
   speakingKey: string | null;
-  onSpeak: (text: string, mode: 'normal' | 'slow', key: string) => void;
+  onSpeak: (
+    text: string,
+    mode: 'normal' | 'slow',
+    key: string,
+    onComplete?: () => void,
+  ) => void;
   onRecordAnswer: (id: number, correct: boolean) => void;
 }
 
-type QuizType = 'meaning' | 'listening';
+type QuizType = 'meaning' | 'listening' | 'cloze';
 
 interface QuizQuestion {
   target: WordEntry;
   options: WordEntry[];
+  clozeSentence?: string;
 }
 
 const ROUND_LENGTH = 10;
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildClozeSentence(word: WordEntry): string | null {
+  const candidates: string[] = [word.german];
+  if (word.plural) candidates.push(word.plural);
+
+  for (const term of candidates) {
+    const exactRe = new RegExp(`(^|[^\\p{L}])(${escapeRegExp(term)})(?=$|[^\\p{L}])`, 'iu');
+    if (exactRe.test(word.exampleDe)) {
+      return word.exampleDe.replace(exactRe, '$1_____');
+    }
+  }
+
+  // Try stem match for inflected verbs/adjectives/nouns (at least 4 chars)
+  const clean = word.german.replace(/^(sich|zu)\s+/i, '');
+  let stem = clean;
+  if (word.pos === 'verb' && clean.endsWith('en') && clean.length >= 5) {
+    stem = clean.slice(0, -2);
+  } else if (clean.length >= 5) {
+    stem = clean.slice(0, -1);
+  }
+
+  if (stem.length >= 3) {
+    const stemRe = new RegExp(
+      `(^|[^\\p{L}])(${escapeRegExp(stem)}[\\p{L}]*)(?=$|[^\\p{L}])`,
+      'iu',
+    );
+    if (stemRe.test(word.exampleDe)) {
+      return word.exampleDe.replace(stemRe, '$1_____');
+    }
+  }
+
+  return null;
+}
 
 function pickRandom<T>(arr: T[], count: number): T[] {
   const copy = [...arr];
@@ -40,11 +84,15 @@ function pickRandom<T>(arr: T[], count: number): T[] {
 function resolveQuizPool(
   category: 'all' | CategoryId,
   level: 'all' | CefrLevel,
+  quizType: QuizType,
 ): { pool: WordEntry[]; notice: string | null } {
+  const supportsMode = (w: WordEntry) =>
+    quizType !== 'cloze' || buildClozeSentence(w) !== null;
+
   const exact = WORDS.filter((w) => {
     if (category !== 'all' && w.category !== category) return false;
     if (level !== 'all' && w.level !== level) return false;
-    return true;
+    return supportsMode(w);
   });
 
   if (exact.length >= 4) {
@@ -52,7 +100,9 @@ function resolveQuizPool(
   }
 
   if (category !== 'all') {
-    const catAllLevels = WORDS.filter((w) => w.category === category);
+    const catAllLevels = WORDS.filter(
+      (w) => w.category === category && supportsMode(w),
+    );
     if (catAllLevels.length >= 4) {
       const catLabel = CATEGORY_BY_ID.get(category)?.label ?? category;
       return {
@@ -63,19 +113,21 @@ function resolveQuizPool(
   }
 
   return {
-    pool: WORDS,
+    pool: WORDS.filter(supportsMode),
     notice: 'Fewer than 4 matching words in this filter; expanded to all words.',
   };
 }
 
-function buildQuestions(pool: WordEntry[]): QuizQuestion[] {
+function buildQuestions(pool: WordEntry[], quizType: QuizType): QuizQuestion[] {
   const targets = pickRandom(pool, Math.min(ROUND_LENGTH, pool.length));
   return targets.map((target) => {
     const samePos = WORDS.filter((w) => w.id !== target.id && w.pos === target.pos);
     const fallback = WORDS.filter((w) => w.id !== target.id);
     const distractors = pickRandom(samePos.length >= 3 ? samePos : fallback, 3);
     const options = pickRandom([target, ...distractors], 4);
-    return { target, options };
+    const clozeSentence =
+      quizType === 'cloze' ? buildClozeSentence(target) ?? target.exampleDe : undefined;
+    return { target, options, clozeSentence };
   });
 }
 
@@ -88,7 +140,9 @@ export function QuizView({
   const [quizType, setQuizType] = useState<QuizType>('meaning');
   const [category, setCategory] = useState<'all' | CategoryId>('all');
   const [level, setLevel] = useState<'all' | CefrLevel>('all');
-  const [questions, setQuestions] = useState<QuizQuestion[]>(() => buildQuestions(WORDS));
+  const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
+    buildQuestions(WORDS, 'meaning'),
+  );
   const [poolNotice, setPoolNotice] = useState<string | null>(null);
   const [qIndex, setQIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -99,15 +153,19 @@ export function QuizView({
   const [finished, setFinished] = useState(false);
 
   const resolvedPool = useMemo(
-    () => resolveQuizPool(category, level),
-    [category, level],
+    () => resolveQuizPool(category, level, quizType),
+    [category, level, quizType],
   );
 
   const startNewRound = useCallback(
-    (nextCat: 'all' | CategoryId, nextLvl: 'all' | CefrLevel) => {
-      const { pool, notice } = resolveQuizPool(nextCat, nextLvl);
+    (
+      nextCat: 'all' | CategoryId,
+      nextLvl: 'all' | CefrLevel,
+      nextType: QuizType,
+    ) => {
+      const { pool, notice } = resolveQuizPool(nextCat, nextLvl, nextType);
       setPoolNotice(notice);
-      setQuestions(buildQuestions(pool));
+      setQuestions(buildQuestions(pool, nextType));
       setQIndex(0);
       setSelectedId(null);
       setCorrectCount(0);
@@ -176,13 +234,15 @@ export function QuizView({
       }
 
       if (e.key === 'r' || e.key === 'R') {
-        if (speechSupported) {
+        if (speechSupported && (quizType !== 'cloze' || selectedId !== null)) {
           const t = currentQuestion.target;
-          onSpeak(
-            t.article ? `${t.article} ${t.german}` : t.german,
-            'normal',
-            `quiz-${t.id}-normal`,
-          );
+          const text =
+            quizType === 'cloze'
+              ? t.exampleDe
+              : t.article
+                ? `${t.article} ${t.german}`
+                : t.german;
+          onSpeak(text, 'normal', `quiz-${t.id}-normal`);
         }
         return;
       }
@@ -204,6 +264,7 @@ export function QuizView({
     finished,
     currentQuestion,
     selectedId,
+    quizType,
     speechSupported,
     onSpeak,
     handleSelectOption,
@@ -212,17 +273,17 @@ export function QuizView({
 
   const handleCategoryChange = (nextCategory: 'all' | CategoryId) => {
     setCategory(nextCategory);
-    startNewRound(nextCategory, level);
+    startNewRound(nextCategory, level, quizType);
   };
 
   const handleLevelChange = (nextLevel: 'all' | CefrLevel) => {
     setLevel(nextLevel);
-    startNewRound(category, nextLevel);
+    startNewRound(category, nextLevel, quizType);
   };
 
   const handleQuizTypeChange = (nextType: QuizType) => {
     setQuizType(nextType);
-    startNewRound(category, level);
+    startNewRound(category, level, nextType);
   };
 
   return (
@@ -230,30 +291,42 @@ export function QuizView({
       {/* Quiz setup bar */}
       <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-3.5 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="grid w-full grid-cols-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-0.5 sm:inline-flex sm:w-auto">
+          <div className="grid w-full grid-cols-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-0.5 sm:inline-flex sm:w-auto">
             <button
               type="button"
               onClick={() => handleQuizTypeChange('meaning')}
-              className={`pressable min-h-[36px] rounded-md px-3 py-1.5 text-xs font-medium ${
+              className={`pressable min-h-[36px] rounded-md px-2.5 py-1.5 text-xs font-medium ${
                 quizType === 'meaning'
                   ? 'bg-[var(--bg-card)] text-[var(--accent-text)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              Meaning Quiz
+              Meaning
             </button>
             <button
               type="button"
               disabled={!speechSupported}
               onClick={() => handleQuizTypeChange('listening')}
-              className={`pressable inline-flex min-h-[36px] items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+              className={`pressable inline-flex min-h-[36px] items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${
                 quizType === 'listening'
                   ? 'bg-[var(--bg-card)] text-[var(--accent-text)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Ear size={14} />
-              <span>Listening Quiz</span>
+              <Ear size={13} />
+              <span>Listening</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuizTypeChange('cloze')}
+              className={`pressable inline-flex min-h-[36px] items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium ${
+                quizType === 'cloze'
+                  ? 'bg-[var(--bg-card)] text-[var(--accent-text)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <PuzzlePiece size={13} />
+              <span>Cloze</span>
             </button>
           </div>
 
@@ -286,7 +359,7 @@ export function QuizView({
 
             <button
               type="button"
-              onClick={() => startNewRound(category, level)}
+              onClick={() => startNewRound(category, level, quizType)}
               className="pressable inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] sm:min-h-[34px]"
             >
               <Repeat size={14} />
@@ -388,7 +461,7 @@ export function QuizView({
           <div className="mt-6 text-center">
             <button
               type="button"
-              onClick={() => startNewRound(category, level)}
+              onClick={() => startNewRound(category, level, quizType)}
               className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-hover)] sm:w-auto"
             >
               <Repeat size={15} />
@@ -432,7 +505,7 @@ export function QuizView({
                   </span>
                 </p>
               </>
-            ) : (
+            ) : quizType === 'listening' ? (
               <>
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
                   Listen and choose the matching word:
@@ -460,51 +533,71 @@ export function QuizView({
                   </p>
                 )}
               </>
+            ) : (
+              <>
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Complete the German sentence:
+                </span>
+                <h2 className="mt-2 text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                  {selectedId !== null
+                    ? currentQuestion.target.exampleDe
+                    : currentQuestion.clozeSentence}
+                </h2>
+                <p className="mt-2 text-xs text-[var(--text-secondary)]">
+                  {currentQuestion.target.exampleEn}
+                </p>
+              </>
             )}
 
-            {/* Listen buttons */}
-            <div className="mt-4 flex items-center justify-center gap-2">
-              <button
-                type="button"
-                disabled={!speechSupported}
-                onClick={() => {
-                  const t = currentQuestion.target;
-                  onSpeak(
-                    t.article ? `${t.article} ${t.german}` : t.german,
-                    'normal',
-                    `quiz-${t.id}-normal`,
-                  );
-                }}
-                className={`pressable inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 py-1.5 text-xs font-medium disabled:opacity-50 ${
-                  speakingKey === `quiz-${currentQuestion.target.id}-normal`
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                    : 'border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                }`}
-              >
-                <SpeakerHigh size={14} weight="fill" />
-                <span>Play Audio</span>
-              </button>
-              <button
-                type="button"
-                disabled={!speechSupported}
-                onClick={() => {
-                  const t = currentQuestion.target;
-                  onSpeak(
-                    t.article ? `${t.article} ${t.german}` : t.german,
-                    'slow',
-                    `quiz-${t.id}-slow`,
-                  );
-                }}
-                className={`pressable inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 py-1.5 text-xs font-medium disabled:opacity-50 ${
-                  speakingKey === `quiz-${currentQuestion.target.id}-slow`
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                    : 'border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Metronome size={14} />
-                <span>Slow</span>
-              </button>
-            </div>
+            {/* Listen buttons (in Cloze mode, reveal after answering so audio doesn't spoil blank) */}
+            {quizType !== 'cloze' || selectedId !== null ? (
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={!speechSupported}
+                  onClick={() => {
+                    const t = currentQuestion.target;
+                    const text =
+                      quizType === 'cloze'
+                        ? t.exampleDe
+                        : t.article
+                          ? `${t.article} ${t.german}`
+                          : t.german;
+                    onSpeak(text, 'normal', `quiz-${t.id}-normal`);
+                  }}
+                  className={`pressable inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                    speakingKey === `quiz-${currentQuestion.target.id}-normal`
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                      : 'border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <SpeakerHigh size={14} weight="fill" />
+                  <span>{quizType === 'cloze' ? 'Hear Sentence' : 'Play Audio'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!speechSupported}
+                  onClick={() => {
+                    const t = currentQuestion.target;
+                    const text =
+                      quizType === 'cloze'
+                        ? t.exampleDe
+                        : t.article
+                          ? `${t.article} ${t.german}`
+                          : t.german;
+                    onSpeak(text, 'slow', `quiz-${t.id}-slow`);
+                  }}
+                  className={`pressable inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                    speakingKey === `quiz-${currentQuestion.target.id}-slow`
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                      : 'border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Metronome size={14} />
+                  <span>Slow</span>
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* 4 Multiple Choice Options */}
@@ -539,6 +632,8 @@ export function QuizView({
                 }
               }
 
+              const germanLabel = opt.article ? `${opt.article} ${opt.german}` : opt.german;
+
               return (
                 <button
                   key={opt.id}
@@ -553,11 +648,14 @@ export function QuizView({
                       {idx + 1}.
                     </span>
                     <div>
-                      <span className="block">{opt.english}</span>
+                      <span className="block">
+                        {quizType === 'cloze' ? germanLabel : opt.english}
+                      </span>
                       {quizType === 'listening' && answered ? (
-                        <span className="block text-xs opacity-80">
-                          {opt.article ? `${opt.article} ${opt.german}` : opt.german}
-                        </span>
+                        <span className="block text-xs opacity-80">{germanLabel}</span>
+                      ) : null}
+                      {quizType === 'cloze' && answered ? (
+                        <span className="block text-xs opacity-80">{opt.english}</span>
                       ) : null}
                     </div>
                   </div>
@@ -606,7 +704,8 @@ export function QuizView({
             </div>
           ) : (
             <p className="mt-4 hidden text-center font-mono text-xs text-[var(--text-secondary)] sm:block">
-              Keys 1-4: select answer · R: replay audio
+              Keys 1-4: select answer
+              {quizType !== 'cloze' ? ' · R: replay audio' : ''}
             </p>
           )}
         </div>

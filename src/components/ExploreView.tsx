@@ -1,8 +1,11 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
   Funnel,
+  Headphones,
   MagnifyingGlass,
+  SkipForward,
+  Stop,
   X,
 } from '@phosphor-icons/react';
 import { CATEGORIES } from '../data/categories';
@@ -14,7 +17,15 @@ interface ExploreViewProps {
   progress: Record<number, WordProgress>;
   speakingKey: string | null;
   speechSupported: boolean;
-  onSpeak: (text: string, mode: 'normal' | 'slow', key: string) => void;
+  expandExamples: boolean;
+  onToggleExpandExamples: (val: boolean) => void;
+  onSpeak: (
+    text: string,
+    mode: 'normal' | 'slow',
+    key: string,
+    onComplete?: () => void,
+  ) => void;
+  onStopSpeaking: () => void;
   onToggleSave: (id: number) => void;
   onCycleStatus: (id: number) => void;
 }
@@ -28,7 +39,10 @@ export function ExploreView({
   progress,
   speakingKey,
   speechSupported,
+  expandExamples,
+  onToggleExpandExamples,
   onSpeak,
+  onStopSpeaking,
   onToggleSave,
   onCycleStatus,
 }: ExploreViewProps) {
@@ -39,6 +53,13 @@ export function ExploreView({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+
+  // Hands-free listening playlist state
+  const [playlistActive, setPlaylistActive] = useState(false);
+  const [playlistIndex, setPlaylistIndex] = useState(0);
+  const [includeExampleInPlaylist, setIncludeExampleInPlaylist] = useState(true);
+  const playlistRunIdRef = useRef(0);
+  const playlistTimerRef = useRef<number | null>(null);
 
   const filteredWords = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -68,6 +89,82 @@ export function ExploreView({
     });
   }, [deferredQuery, category, level, statusFilter, progress]);
 
+  const stopPlaylist = useCallback(() => {
+    playlistRunIdRef.current += 1;
+    if (playlistTimerRef.current !== null) {
+      window.clearTimeout(playlistTimerRef.current);
+      playlistTimerRef.current = null;
+    }
+    setPlaylistActive(false);
+    onStopSpeaking();
+  }, [onStopSpeaking]);
+
+  const playPlaylistStep = useCallback(
+    (idx: number, runId: number) => {
+      if (runId !== playlistRunIdRef.current || filteredWords.length === 0) {
+        setPlaylistActive(false);
+        return;
+      }
+      const safeIdx = idx % filteredWords.length;
+      setPlaylistIndex(safeIdx);
+      const word = filteredWords[safeIdx];
+      const wordText = word.article ? `${word.article} ${word.german}` : word.german;
+
+      onSpeak(wordText, 'normal', `word-${word.id}-normal`, () => {
+        if (runId !== playlistRunIdRef.current) return;
+
+        if (includeExampleInPlaylist) {
+          playlistTimerRef.current = window.setTimeout(() => {
+            if (runId !== playlistRunIdRef.current) return;
+            onSpeak(word.exampleDe, 'normal', `ex-${word.id}`, () => {
+              if (runId !== playlistRunIdRef.current) return;
+              playlistTimerRef.current = window.setTimeout(() => {
+                playPlaylistStep(safeIdx + 1, runId);
+              }, 750);
+            });
+          }, 500);
+        } else {
+          playlistTimerRef.current = window.setTimeout(() => {
+            playPlaylistStep(safeIdx + 1, runId);
+          }, 750);
+        }
+      });
+    },
+    [filteredWords, includeExampleInPlaylist, onSpeak],
+  );
+
+  const startPlaylist = () => {
+    if (!speechSupported || filteredWords.length === 0) return;
+    playlistRunIdRef.current += 1;
+    const runId = playlistRunIdRef.current;
+    if (playlistTimerRef.current !== null) {
+      window.clearTimeout(playlistTimerRef.current);
+      playlistTimerRef.current = null;
+    }
+    setPlaylistActive(true);
+    playPlaylistStep(0, runId);
+  };
+
+  const nextPlaylistTrack = () => {
+    if (!playlistActive || filteredWords.length === 0) return;
+    playlistRunIdRef.current += 1;
+    const runId = playlistRunIdRef.current;
+    if (playlistTimerRef.current !== null) {
+      window.clearTimeout(playlistTimerRef.current);
+      playlistTimerRef.current = null;
+    }
+    playPlaylistStep(playlistIndex + 1, runId);
+  };
+
+  useEffect(() => {
+    return () => {
+      playlistRunIdRef.current += 1;
+      if (playlistTimerRef.current !== null) {
+        window.clearTimeout(playlistTimerRef.current);
+      }
+    };
+  }, []);
+
   const visibleWords = useMemo(
     () => filteredWords.slice(0, visibleLimit),
     [filteredWords, visibleLimit],
@@ -82,12 +179,15 @@ export function ExploreView({
     statusFilter !== 'all';
 
   const resetFilters = () => {
+    if (playlistActive) stopPlaylist();
     setQuery('');
     setCategory('all');
     setLevel('all');
     setStatusFilter('all');
     setVisibleLimit(PAGE_SIZE);
   };
+
+  const activePlaylistWord = playlistActive ? filteredWords[playlistIndex] : undefined;
 
   return (
     <section aria-label="German vocabulary explorer" className="space-y-4">
@@ -249,8 +349,8 @@ export function ExploreView({
         </div>
       </div>
 
-      {/* Results count bar */}
-      <div className="flex items-center justify-between px-1 text-xs text-[var(--text-secondary)]">
+      {/* Results count + Context-First + Hands-Free Playlist controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--text-secondary)]">
         <span>
           Showing{' '}
           <strong className="font-mono font-semibold text-[var(--text-primary)]">
@@ -262,10 +362,90 @@ export function ExploreView({
           </strong>{' '}
           words
         </span>
-        <span className="hidden sm:inline">
-          Click Listen for natural speed or Slow for clear syllable pacing
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={expandExamples}
+              onChange={(e) => onToggleExpandExamples(e.target.checked)}
+              className="h-3.5 w-3.5 accent-[var(--accent)]"
+            />
+            <span>Show examples</span>
+          </label>
+
+          {speechSupported && filteredWords.length > 0 ? (
+            !playlistActive ? (
+              <button
+                type="button"
+                onClick={startPlaylist}
+                className="pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <Headphones size={14} className="text-[var(--accent-text)]" />
+                <span>Hands-Free Listen</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={stopPlaylist}
+                className="pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white"
+              >
+                <Stop size={14} weight="fill" />
+                <span>Stop Listening</span>
+              </button>
+            )
+          ) : null}
+        </div>
       </div>
+
+      {/* Hands-Free Playlist Status Strip */}
+      {playlistActive && activePlaylistWord ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3 text-xs">
+          <div className="min-w-0">
+            <span className="font-mono text-[11px] font-medium text-[var(--accent-text)] uppercase">
+              Playing {playlistIndex + 1} / {filteredWords.length}
+            </span>
+            <p className="mt-0.5 truncate text-sm font-semibold text-[var(--text-primary)]">
+              {activePlaylistWord.article
+                ? `${activePlaylistWord.article} ${activePlaylistWord.german}`
+                : activePlaylistWord.german}{' '}
+              <span className="font-normal text-[var(--text-secondary)]">
+                — {activePlaylistWord.english}
+              </span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={includeExampleInPlaylist}
+                onChange={(e) => setIncludeExampleInPlaylist(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[var(--accent)]"
+              />
+              <span>With sentence</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={nextPlaylistTrack}
+              className="pressable inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <SkipForward size={13} weight="fill" />
+              <span>Next</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={stopPlaylist}
+              className="pressable inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Stop size={13} weight="fill" />
+              <span>Stop</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Word grid or empty state */}
       {filteredWords.length === 0 ? (
@@ -293,6 +473,7 @@ export function ExploreView({
                 key={word.id}
                 word={word}
                 progress={progress[word.id]}
+                defaultExpanded={expandExamples}
                 isSpeakingNormal={speakingKey === `word-${word.id}-normal`}
                 isSpeakingSlow={speakingKey === `word-${word.id}-slow`}
                 isSpeakingExample={speakingKey === `ex-${word.id}`}

@@ -1,4 +1,4 @@
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import {
   BookmarkSimple,
   CaretDown,
@@ -7,19 +7,27 @@ import {
   Circle,
   Clock,
   Metronome,
+  PuzzlePiece,
   SpeakerHigh,
 } from '@phosphor-icons/react';
+import { COMPOUND_PARTS } from '../data/compounds';
 import type { WordEntry, WordProgress, WordStatus } from '../types/vocab';
 import { ArticleBadge } from './ArticleBadge';
 
 interface WordCardProps {
   word: WordEntry;
   progress: WordProgress | undefined;
+  defaultExpanded?: boolean;
   isSpeakingNormal: boolean;
   isSpeakingSlow: boolean;
   isSpeakingExample: boolean;
   speechSupported: boolean;
-  onSpeak: (text: string, mode: 'normal' | 'slow', key: string) => void;
+  onSpeak: (
+    text: string,
+    mode: 'normal' | 'slow',
+    key: string,
+    onComplete?: () => void,
+  ) => void;
   onToggleSave: (id: number) => void;
   onCycleStatus: (id: number) => void;
 }
@@ -60,6 +68,7 @@ const STATUS_META: Record<
 export const WordCard = memo(function WordCard({
   word,
   progress,
+  defaultExpanded = false,
   isSpeakingNormal,
   isSpeakingSlow,
   isSpeakingExample,
@@ -68,12 +77,17 @@ export const WordCard = memo(function WordCard({
   onToggleSave,
   onCycleStatus,
 }: WordCardProps) {
-  const [showExample, setShowExample] = useState(false);
+  const [showExample, setShowExample] = useState(defaultExpanded);
+
+  useEffect(() => {
+    setShowExample(defaultExpanded);
+  }, [defaultExpanded]);
 
   const status: WordStatus = progress?.status ?? 'new';
   const saved = progress?.saved ?? false;
   const statusInfo = STATUS_META[status];
   const StatusIcon = statusInfo.Icon;
+  const compoundParts = COMPOUND_PARTS[word.german];
 
   const fullSpeakText = word.article ? `${word.article} ${word.german}` : word.german;
   const wordNormalKey = `word-${word.id}-normal`;
@@ -142,6 +156,27 @@ export const WordCard = memo(function WordCard({
             </span>
           </div>
         </div>
+
+        {/* Compound Word Breakdown (Komposita) */}
+        {compoundParts ? (
+          <div
+            title="Compound word breakdown: the last noun determines the article"
+            className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-[var(--text-secondary)]"
+          >
+            <PuzzlePiece size={12} className="shrink-0 text-[var(--accent-text)]" />
+            {compoundParts.map((part, idx) => (
+              <span key={`${part.part}-${idx}`} className="inline-flex items-center gap-1">
+                {idx > 0 ? <span className="opacity-60">+</span> : null}
+                <span className="rounded border border-[var(--border-default)] bg-[var(--bg-subtle)] px-1.5 py-0.5">
+                  <strong className="font-medium text-[var(--text-primary)]">
+                    {part.article ? `${part.article} ${part.part}` : part.part}
+                  </strong>{' '}
+                  <span className="opacity-80">({part.meaning})</span>
+                </span>
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {/* Audio & Metadata Controls */}

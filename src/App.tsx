@@ -12,6 +12,7 @@ import {
   stopSpeaking,
   subscribeVoices,
 } from './lib/speech';
+import { computeNextReview, type ReviewRating } from './lib/srs';
 import { loadPrefs, loadProgress, savePrefs, saveProgress } from './lib/storage';
 import type { StudyMode, UserPrefs, WordProgress, WordStatus } from './types/vocab';
 
@@ -126,16 +127,32 @@ export default function App() {
     return count;
   }, [progress]);
 
+  const handleModeChange = useCallback((nextMode: StudyMode) => {
+    stopSpeaking();
+    setSpeakingKey(null);
+    setMode(nextMode);
+  }, []);
+
   const handleUpdatePrefs = useCallback((patch: Partial<UserPrefs>) => {
     setSpeechError(null);
     setPrefs((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleStopSpeaking = useCallback(() => {
+    stopSpeaking();
+    setSpeakingKey(null);
+  }, []);
+
   const handleSpeak = useCallback(
-    (text: string, speed: 'normal' | 'slow', key: string) => {
+    (
+      text: string,
+      speed: 'normal' | 'slow',
+      key: string,
+      onComplete?: () => void,
+    ) => {
       if (!speechSupported) return;
       setSpeechError(null);
-      if (speakingKeyRef.current === key) {
+      if (speakingKeyRef.current === key && !onComplete) {
         stopSpeaking();
         setSpeakingKey(null);
         return;
@@ -145,7 +162,10 @@ export default function App() {
         rate,
         voiceURI: prefs.voiceURI || undefined,
         onStart: () => setSpeakingKey(key),
-        onEnd: () => setSpeakingKey((cur) => (cur === key ? null : cur)),
+        onEnd: () => {
+          setSpeakingKey((cur) => (cur === key ? null : cur));
+          onComplete?.();
+        },
         onError: (reason) => {
           setSpeakingKey((cur) => (cur === key ? null : cur));
           setSpeechError(formatSpeechError(reason));
@@ -187,32 +207,44 @@ export default function App() {
         saved: false,
         reviewCount: 0,
       };
+      const nextStatus = NEXT_STATUS[existing.status];
+      const now = Date.now();
+      const nextReviewAt =
+        nextStatus === 'mastered'
+          ? computeNextReview('mastered', existing.reviewCount, now)
+          : nextStatus === 'learning'
+            ? computeNextReview('good', existing.reviewCount, now)
+            : undefined;
       return {
         ...prev,
         [id]: {
           ...existing,
-          status: NEXT_STATUS[existing.status],
+          status: nextStatus,
           reviewCount: existing.reviewCount + 1,
-          lastReviewed: Date.now(),
+          lastReviewed: now,
+          nextReviewAt,
         },
       };
     });
   }, []);
 
-  const handleSetStatus = useCallback((id: number, status: WordStatus) => {
+  const handleRateWord = useCallback((id: number, rating: ReviewRating) => {
     setProgress((prev) => {
       const existing = prev[id] ?? {
         status: 'new' as WordStatus,
         saved: false,
         reviewCount: 0,
       };
+      const now = Date.now();
+      const nextStatus: WordStatus = rating === 'mastered' ? 'mastered' : 'learning';
       return {
         ...prev,
         [id]: {
           ...existing,
-          status,
+          status: nextStatus,
           reviewCount: existing.reviewCount + 1,
-          lastReviewed: Date.now(),
+          lastReviewed: now,
+          nextReviewAt: computeNextReview(rating, existing.reviewCount, now),
         },
       };
     });
@@ -225,6 +257,7 @@ export default function App() {
         saved: false,
         reviewCount: 0,
       };
+      const now = Date.now();
       const nextStatus: WordStatus =
         existing.status === 'mastered' && correct ? 'mastered' : 'learning';
       return {
@@ -233,7 +266,12 @@ export default function App() {
           ...existing,
           status: nextStatus,
           reviewCount: existing.reviewCount + 1,
-          lastReviewed: Date.now(),
+          lastReviewed: now,
+          nextReviewAt: computeNextReview(
+            correct ? 'good' : 'again',
+            existing.reviewCount,
+            now,
+          ),
         },
       };
     });
@@ -259,7 +297,7 @@ export default function App() {
     <div className="min-h-[100dvh] overflow-x-clip bg-[var(--bg-page)] text-[var(--text-primary)]">
       <Header
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={handleModeChange}
         masteredCount={masteredCount}
         totalCount={WORDS.length}
         voices={voices}
@@ -325,7 +363,12 @@ export default function App() {
             progress={progress}
             speakingKey={speakingKey}
             speechSupported={speechSupported}
+            expandExamples={prefs.expandExamples}
+            onToggleExpandExamples={(val) =>
+              handleUpdatePrefs({ expandExamples: val })
+            }
             onSpeak={handleSpeak}
+            onStopSpeaking={handleStopSpeaking}
             onToggleSave={handleToggleSave}
             onCycleStatus={handleCycleStatus}
           />
@@ -337,9 +380,11 @@ export default function App() {
             speakingKey={speakingKey}
             speechSupported={speechSupported}
             autoSpeak={prefs.autoSpeak}
+            expandExamples={prefs.expandExamples}
             onToggleAutoSpeak={(val) => handleUpdatePrefs({ autoSpeak: val })}
             onSpeak={handleSpeak}
-            onSetStatus={handleSetStatus}
+            onStopSpeaking={handleStopSpeaking}
+            onRateWord={handleRateWord}
             onToggleSave={handleToggleSave}
           />
         ) : null}
@@ -358,6 +403,7 @@ export default function App() {
             speechSupported={speechSupported}
             speakingKey={speakingKey}
             onSpeak={handleSpeak}
+            onStopSpeaking={handleStopSpeaking}
           />
         ) : null}
       </main>

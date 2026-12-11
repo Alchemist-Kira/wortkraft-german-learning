@@ -31,6 +31,12 @@ export type Gender = 'der' | 'die' | 'das';
 
 export type WordStatus = 'new' | 'learning' | 'mastered';
 
+export interface CompoundPart {
+  part: string;
+  meaning: string;
+  article?: Gender;
+}
+
 export interface WordEntry {
   id: number;
   rank: number;
@@ -54,6 +60,7 @@ export interface WordProgress {
   saved: boolean;
   reviewCount: number;
   lastReviewed?: number;
+  nextReviewAt?: number;
 }
 
 export interface UserPrefs {
@@ -62,6 +69,22 @@ export interface UserPrefs {
   autoSpeak: boolean;
   slowRate: number;
   normalRate: number;
+  expandExamples: boolean;
+}
+
+export interface DialogueLine {
+  speaker: string;
+  de: string;
+  en: string;
+  phonetic: string;
+}
+
+export interface DialogueEntry {
+  id: string;
+  title: string;
+  level: CefrLevel;
+  situation: string;
+  lines: DialogueLine[];
 }
 
 export type StudyMode = 'explore' | 'flashcards' | 'quiz' | 'sounds';

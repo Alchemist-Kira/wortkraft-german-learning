@@ -10,6 +10,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   autoSpeak: false,
   slowRate: 0.62,
   normalRate: 1.0,
+  expandExamples: false,
 };
 
 export function loadProgress(): Record<number, WordProgress> {
@@ -63,6 +64,10 @@ export function loadPrefs(): UserPrefs {
         parsed.normalRate <= 1.4
           ? parsed.normalRate
           : DEFAULT_PREFS.normalRate,
+      expandExamples:
+        typeof parsed.expandExamples === 'boolean'
+          ? parsed.expandExamples
+          : DEFAULT_PREFS.expandExamples,
     };
   } catch {
     return DEFAULT_PREFS;
