@@ -87,7 +87,11 @@ export function ArticleBadge({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(':focus-visible')) {
+            setOpen(true);
+          }
+        }}
         onBlur={(e) => {
           if (wrapRef.current && !wrapRef.current.contains(e.relatedTarget as Node)) {
             setOpen(false);
