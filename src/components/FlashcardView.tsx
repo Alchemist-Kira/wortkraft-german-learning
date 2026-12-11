@@ -6,16 +6,23 @@ import {
   Check,
   Metronome,
   Microphone,
+  Pause,
   Play,
   PuzzlePiece,
   Repeat,
   Shuffle,
   SpeakerHigh,
   Stop,
+  Trash,
 } from '@phosphor-icons/react';
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories';
 import { COMPOUND_PARTS } from '../data/compounds';
 import { WORD_BY_ID, WORDS } from '../data/words';
+import {
+  isRecordingSupported,
+  startVoiceRecording,
+  type ActiveRecording,
+} from '../lib/recorder';
 import { getIntervalHint, isWordDue, type ReviewRating } from '../lib/srs';
 import type { CategoryId, CefrLevel, WordEntry, WordProgress, WordStatus } from '../types/vocab';
 import { ArticleBadge } from './ArticleBadge';
@@ -67,6 +74,13 @@ const STATUS_BADGE_STYLE: Record<WordStatus, { label: string; style: CSSProperti
     },
   },
 };
+
+function formatAudioSec(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
 
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
@@ -121,16 +135,18 @@ export function FlashcardView({
   const shadowIntervalRef = useRef<number | null>(null);
 
   const [isRecording, setIsRecording] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [isPlayingRecording, setIsPlayingRecording] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
+  const [recordedDuration, setRecordedDuration] = useState(0);
+  const [playbackTime, setPlaybackTime] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
+  const activeRecordingRef = useRef<ActiveRecording | null>(null);
+  const recordingTimerRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const canRecord =
-    typeof navigator !== 'undefined' &&
-    Boolean(navigator.mediaDevices?.getUserMedia) &&
-    typeof MediaRecorder !== 'undefined';
+  const canRecord = useMemo(() => isRecordingSupported(), []);
 
   const clearShadowTimers = useCallback(() => {
     shadowRunIdRef.current += 1;
@@ -147,10 +163,24 @@ export function FlashcardView({
   }, []);
 
   const clearRecording = useCallback(() => {
-    if (recorderRef.current && recorderRef.current.state === 'recording') {
-      recorderRef.current.stop();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setIsPlayingRecording(false);
+    setPlaybackTime(0);
+    setRecordedDuration(0);
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (activeRecordingRef.current) {
+      activeRecordingRef.current.cancel();
+      activeRecordingRef.current = null;
     }
     setIsRecording(false);
+    setMicLevel(0);
+    setRecordingSec(0);
     setRecordedUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
@@ -327,46 +357,93 @@ export function FlashcardView({
     if (!canRecord) return;
     setMicError(null);
 
-    if (isRecording && recorderRef.current) {
-      recorderRef.current.stop();
+    if (isRecording && activeRecordingRef.current) {
+      const active = activeRecordingRef.current;
+      activeRecordingRef.current = null;
+      if (recordingTimerRef.current !== null) {
+        window.clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
       setIsRecording(false);
+      setMicLevel(0);
+      setRecordingSec(0);
+      try {
+        const result = await active.stop();
+        if (result.isSilent) {
+          URL.revokeObjectURL(result.url);
+          setMicError(
+            'No sound detected from your microphone. Check that your mic is not muted or select the right input in system settings.',
+          );
+          return;
+        }
+        setRecordedDuration(result.durationSec);
+        setPlaybackTime(0);
+        setRecordedUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return result.url;
+        });
+      } catch {
+        setMicError('Could not finalize audio recording.');
+      }
       return;
     }
 
+    if (audioRef.current) {
+      audioRef.current.pause();
+      setIsPlayingRecording(false);
+      setPlaybackTime(0);
+    }
+    onStopSpeaking();
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        setRecordedUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return url;
-        });
-      };
-      recorderRef.current = recorder;
-      recorder.start();
+      const recording = await startVoiceRecording((level) => {
+        setMicLevel(level);
+      });
+      activeRecordingRef.current = recording;
       setIsRecording(true);
+      setRecordingSec(0);
+      const startedAt = Date.now();
+      recordingTimerRef.current = window.setInterval(() => {
+        setRecordingSec((Date.now() - startedAt) / 1000);
+      }, 250);
     } catch {
       setMicError('Microphone permission was denied or unavailable on this device.');
       setIsRecording(false);
+      setMicLevel(0);
+      setRecordingSec(0);
     }
   };
 
   const playRecordedVoice = () => {
-    if (!recordedUrl) return;
-    if (!audioRef.current) {
-      audioRef.current = new Audio();
+    const audio = audioRef.current;
+    if (!recordedUrl || !audio) return;
+    setMicError(null);
+
+    if (isPlayingRecording) {
+      audio.pause();
+      setIsPlayingRecording(false);
+      return;
     }
-    audioRef.current.src = recordedUrl;
-    audioRef.current.play().catch(() => {
-      setMicError('Could not play recorded audio.');
+
+    onStopSpeaking();
+    if (audio.ended || audio.currentTime >= (audio.duration || recordedDuration)) {
+      audio.currentTime = 0;
+    }
+    audio.volume = 1;
+    audio.play().catch(() => {
+      setIsPlayingRecording(false);
+      setMicError('Could not play recorded audio in this browser.');
     });
+  };
+
+  const seekRecording = (e: React.MouseEvent<HTMLDivElement>) => {
+    const audio = audioRef.current;
+    const total = audio?.duration && Number.isFinite(audio.duration) ? audio.duration : recordedDuration;
+    if (!audio || !total) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * total;
+    setPlaybackTime(audio.currentTime);
   };
 
   useEffect(() => {
@@ -732,35 +809,150 @@ export function FlashcardView({
 
                 {/* Optional Local Microphone Check */}
                 {canRecord ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-default)] pt-3">
-                    <button
-                      type="button"
-                      onClick={toggleRecording}
-                      className={`pressable inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                        isRecording
-                          ? 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]'
-                          : 'border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                      }`}
-                    >
-                      <Microphone size={14} weight={isRecording ? 'fill' : 'regular'} />
-                      <span>{isRecording ? 'Stop Recording' : 'Record Yourself'}</span>
-                    </button>
-
-                    {recordedUrl ? (
+                  <div className="mt-3 space-y-2 border-t border-[var(--border-default)] pt-3">
+                    {!isRecording && !recordedUrl ? (
                       <button
                         type="button"
-                        onClick={playRecordedVoice}
-                        className="pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--accent-text)] hover:bg-[var(--bg-hover)]"
+                        onClick={toggleRecording}
+                        className="pressable inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                       >
-                        <Play size={13} weight="fill" />
-                        <span>Play My Voice</span>
+                        <Microphone size={14} />
+                        <span>Record Yourself</span>
                       </button>
                     ) : null}
 
+                    {isRecording ? (
+                      <div className="flex items-center gap-3 rounded-lg border border-[var(--danger-border)] bg-[var(--bg-card)] px-3 py-2">
+                        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--danger-text)]" />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-[var(--text-primary)]">
+                              Recording
+                            </span>
+                            <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                              {formatAudioSec(recordingSec)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                            <div
+                              className="h-full rounded-full transition-[width] duration-75"
+                              style={{
+                                width: `${Math.max(4, Math.round(micLevel * 100))}%`,
+                                backgroundColor: 'var(--accent)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={toggleRecording}
+                          className="pressable inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1 text-xs font-medium text-[var(--danger-text)]"
+                        >
+                          <Stop size={12} weight="fill" />
+                          <span>Stop</span>
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {!isRecording && recordedUrl ? (
+                      <div className="flex items-center gap-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={playRecordedVoice}
+                          aria-label={isPlayingRecording ? 'Pause recording' : 'Play recording'}
+                          className="pressable flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
+                        >
+                          {isPlayingRecording ? (
+                            <Pause size={14} weight="fill" />
+                          ) : (
+                            <Play size={14} weight="fill" />
+                          )}
+                        </button>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-[var(--text-primary)]">
+                              Your recording
+                            </span>
+                            <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                              {formatAudioSec(playbackTime)} / {formatAudioSec(recordedDuration)}
+                            </span>
+                          </div>
+                          <div
+                            role="slider"
+                            tabIndex={0}
+                            aria-label="Recording playback progress"
+                            aria-valuemin={0}
+                            aria-valuemax={Math.max(1, Math.round(recordedDuration))}
+                            aria-valuenow={Math.round(playbackTime)}
+                            onClick={seekRecording}
+                            className="h-2 w-full cursor-pointer overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+                          >
+                            <div
+                              className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-75"
+                              style={{
+                                width: `${
+                                  recordedDuration > 0
+                                    ? Math.min(100, Math.round((playbackTime / recordedDuration) * 100))
+                                    : 0
+                                }%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={toggleRecording}
+                            title="Record again"
+                            aria-label="Record again"
+                            className="pressable flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <Microphone size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={clearRecording}
+                            title="Delete recording"
+                            aria-label="Delete recording"
+                            className="pressable flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger-text)]"
+                          >
+                            <Trash size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <audio
+                      ref={audioRef}
+                      playsInline
+                      preload="auto"
+                      src={recordedUrl ?? undefined}
+                      className="hidden"
+                      onPlay={() => setIsPlayingRecording(true)}
+                      onPause={() => setIsPlayingRecording(false)}
+                      onTimeUpdate={(e) => {
+                        setPlaybackTime(e.currentTarget.currentTime);
+                      }}
+                      onLoadedMetadata={(e) => {
+                        const d = e.currentTarget.duration;
+                        if (Number.isFinite(d) && d > 0) {
+                          setRecordedDuration(d);
+                        }
+                      }}
+                      onEnded={() => {
+                        setIsPlayingRecording(false);
+                        setPlaybackTime(0);
+                      }}
+                      onError={() => {
+                        setIsPlayingRecording(false);
+                        setMicError('Could not play recorded audio in this browser.');
+                      }}
+                    />
+
                     {micError ? (
-                      <span className="text-[11px] text-[var(--danger-text)]">
-                        {micError}
-                      </span>
+                      <p className="text-[11px] text-[var(--danger-text)]">{micError}</p>
                     ) : null}
                   </div>
                 ) : null}
