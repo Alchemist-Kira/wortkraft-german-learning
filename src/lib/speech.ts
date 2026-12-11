@@ -6,18 +6,15 @@ export interface SpeakOptions {
   onError?: (reason?: string) => void;
 }
 
-const PREFERRED_VOICE_NAMES = [
-  'katja',
-  'conrad',
+const OTHER_NATIVE_VOICES = [
   'amala',
-  'florian',
-  'seraphina',
   'killian',
   'anna',
   'markus',
   'petra',
   'hedda',
   'stefan',
+  'vicki',
 ];
 
 export function isSpeechSupported(): boolean {
@@ -42,9 +39,13 @@ export function getVoiceTier(voice: SpeechSynthesisVoice): 'neural' | 'standard'
   return 'standard';
 }
 
+function normalizeLang(lang: string): string {
+  return lang.toLowerCase().replace('_', '-');
+}
+
 function scoreGermanVoice(voice: SpeechSynthesisVoice): number {
   let score = 0;
-  const lang = voice.lang.toLowerCase();
+  const lang = normalizeLang(voice.lang);
   const name = voice.name.toLowerCase();
 
   if (lang === 'de-de') score += 50;
@@ -55,7 +56,13 @@ function scoreGermanVoice(voice: SpeechSynthesisVoice): number {
   if (name.includes('enhanced') || name.includes('premium')) score += 30;
   if (voice.localService) score += 10;
 
-  if (PREFERRED_VOICE_NAMES.some((n) => name.includes(n))) score += 15;
+  if (name.includes('katja')) score += 25;
+  else if (name.includes('conrad')) score += 20;
+  else if (OTHER_NATIVE_VOICES.some((n) => name.includes(n))) score += 15;
+
+  if (name.includes('mehrsprachig') || name.includes('multilingual')) {
+    score -= 40;
+  }
 
   return score;
 }
@@ -64,7 +71,7 @@ export function getGermanVoices(): SpeechSynthesisVoice[] {
   if (!isSpeechSupported()) return [];
   const voices = window.speechSynthesis.getVoices();
   return voices
-    .filter((v) => v.lang.toLowerCase().startsWith('de'))
+    .filter((v) => normalizeLang(v.lang).startsWith('de'))
     .sort((a, b) => scoreGermanVoice(b) - scoreGermanVoice(a));
 }
 
@@ -242,23 +249,17 @@ export function speakGerman(text: string, opts: SpeakOptions = {}): void {
     synth.speak(utterance);
 
     startWatchdogTimer = window.setTimeout(() => {
-      if (token !== activeToken || started) return;
-      if (currentUtterance === utterance) currentUtterance = null;
-      if (synth.speaking || synth.pending) {
-        synth.cancel();
+      if (token !== activeToken || started || synth.speaking || synth.pending) {
+        return;
       }
+      if (currentUtterance === utterance) currentUtterance = null;
       tryNextCandidate('synthesis-failed');
-    }, 1800);
+    }, 4000);
   };
 
   if (synth.speaking || synth.pending) {
     synth.cancel();
-    pendingSpeakTimer = window.setTimeout(() => {
-      if (token === activeToken) {
-        attemptSpeak(0);
-      }
-    }, 50);
-  } else {
-    attemptSpeak(0);
   }
+  // Call speak() synchronously inside the user gesture so mobile/HTTPS origins never block playback
+  attemptSpeak(0);
 }
