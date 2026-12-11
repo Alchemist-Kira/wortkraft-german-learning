@@ -11,8 +11,10 @@ import {
   SpeakerHigh,
 } from '@phosphor-icons/react';
 import { COMPOUND_PARTS } from '../data/compounds';
+import type { SpeechBoundary } from '../lib/speech';
 import type { WordEntry, WordProgress, WordStatus } from '../types/vocab';
 import { ArticleBadge } from './ArticleBadge';
+import { HighlightedText } from './HighlightedText';
 
 interface WordCardProps {
   word: WordEntry;
@@ -21,6 +23,8 @@ interface WordCardProps {
   isSpeakingNormal: boolean;
   isSpeakingSlow: boolean;
   isSpeakingExample: boolean;
+  wordBoundary: SpeechBoundary | null;
+  exampleBoundary: SpeechBoundary | null;
   speechSupported: boolean;
   onSpeak: (
     text: string,
@@ -72,6 +76,8 @@ export const WordCard = memo(function WordCard({
   isSpeakingNormal,
   isSpeakingSlow,
   isSpeakingExample,
+  wordBoundary,
+  exampleBoundary,
   speechSupported,
   onSpeak,
   onToggleSave,
@@ -93,6 +99,13 @@ export const WordCard = memo(function WordCard({
   const wordNormalKey = `word-${word.id}-normal`;
   const wordSlowKey = `word-${word.id}-slow`;
   const exampleSpeakKey = `ex-${word.id}`;
+  const isSpeakingWord = isSpeakingNormal || isSpeakingSlow;
+  const isSpeakingArticle = Boolean(
+    word.article &&
+      isSpeakingWord &&
+      wordBoundary &&
+      wordBoundary.charIndex < word.article.length,
+  );
 
   return (
     <article className="word-card-cv card-hover flex flex-col justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] p-4">
@@ -102,10 +115,23 @@ export const WordCard = memo(function WordCard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-1.5">
               {word.article ? (
-                <ArticleBadge article={word.article} size="sm" align="left" />
+                <span
+                  className={
+                    isSpeakingArticle
+                      ? 'inline-flex rounded-md ring-2 ring-[var(--accent)] transition-shadow'
+                      : 'inline-flex'
+                  }
+                >
+                  <ArticleBadge article={word.article} size="sm" align="left" />
+                </span>
               ) : null}
               <h3 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-                {word.german}
+                <HighlightedText
+                  text={word.german}
+                  active={isSpeakingWord}
+                  boundary={wordBoundary}
+                  charOffset={word.article ? word.article.length + 1 : 0}
+                />
               </h3>
               {word.plural ? (
                 <span className="text-xs text-[var(--text-secondary)]">
@@ -233,7 +259,13 @@ export const WordCard = memo(function WordCard({
           <div className="mt-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-0.5">
-                <p className="font-medium text-[var(--text-primary)]">{word.exampleDe}</p>
+                <p className="font-medium text-[var(--text-primary)]">
+                  <HighlightedText
+                    text={word.exampleDe}
+                    active={isSpeakingExample}
+                    boundary={exampleBoundary}
+                  />
+                </p>
                 <p className="text-[var(--text-secondary)]">{word.exampleEn}</p>
               </div>
               <button

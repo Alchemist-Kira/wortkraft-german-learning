@@ -10,12 +10,14 @@ import {
 } from '@phosphor-icons/react';
 import { CATEGORIES } from '../data/categories';
 import { CATEGORY_COUNTS, WORDS } from '../data/words';
+import type { SpeechBoundary } from '../lib/speech';
 import type { CategoryId, CefrLevel, WordProgress, WordStatus } from '../types/vocab';
 import { WordCard } from './WordCard';
 
 interface ExploreViewProps {
   progress: Record<number, WordProgress>;
   speakingKey: string | null;
+  speakingBoundary: SpeechBoundary | null;
   speechSupported: boolean;
   expandExamples: boolean;
   onToggleExpandExamples: (val: boolean) => void;
@@ -38,6 +40,7 @@ const PAGE_SIZE = 60;
 export function ExploreView({
   progress,
   speakingKey,
+  speakingBoundary,
   speechSupported,
   expandExamples,
   onToggleExpandExamples,
@@ -468,21 +471,30 @@ export function ExploreView({
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visibleWords.map((word) => (
-              <WordCard
-                key={word.id}
-                word={word}
-                progress={progress[word.id]}
-                defaultExpanded={expandExamples}
-                isSpeakingNormal={speakingKey === `word-${word.id}-normal`}
-                isSpeakingSlow={speakingKey === `word-${word.id}-slow`}
-                isSpeakingExample={speakingKey === `ex-${word.id}`}
-                speechSupported={speechSupported}
-                onSpeak={onSpeak}
-                onToggleSave={onToggleSave}
-                onCycleStatus={onCycleStatus}
-              />
-            ))}
+            {visibleWords.map((word) => {
+              const isSpeakingNormal = speakingKey === `word-${word.id}-normal`;
+              const isSpeakingSlow = speakingKey === `word-${word.id}-slow`;
+              const isSpeakingExample = speakingKey === `ex-${word.id}`;
+              return (
+                <WordCard
+                  key={word.id}
+                  word={word}
+                  progress={progress[word.id]}
+                  defaultExpanded={expandExamples}
+                  isSpeakingNormal={isSpeakingNormal}
+                  isSpeakingSlow={isSpeakingSlow}
+                  isSpeakingExample={isSpeakingExample}
+                  wordBoundary={
+                    isSpeakingNormal || isSpeakingSlow ? speakingBoundary : null
+                  }
+                  exampleBoundary={isSpeakingExample ? speakingBoundary : null}
+                  speechSupported={speechSupported}
+                  onSpeak={onSpeak}
+                  onToggleSave={onToggleSave}
+                  onCycleStatus={onCycleStatus}
+                />
+              );
+            })}
           </div>
 
           {visibleWords.length < filteredWords.length ? (

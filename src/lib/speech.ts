@@ -1,7 +1,13 @@
+export interface SpeechBoundary {
+  charIndex: number;
+  charLength: number;
+}
+
 export interface SpeakOptions {
   rate?: number;
   voiceURI?: string;
   onStart?: () => void;
+  onBoundary?: (boundary: SpeechBoundary) => void;
   onEnd?: () => void;
   onError?: (reason?: string) => void;
 }
@@ -121,6 +127,7 @@ let currentUtterance: SpeechSynthesisUtterance | null = null;
 let pendingSpeakTimer: number | null = null;
 let startWatchdogTimer: number | null = null;
 let endWatchdogTimer: number | null = null;
+let fallbackBoundaryTimer: number | null = null;
 
 function clearTimers(): void {
   if (pendingSpeakTimer !== null) {
@@ -135,6 +142,38 @@ function clearTimers(): void {
     window.clearTimeout(endWatchdogTimer);
     endWatchdogTimer = null;
   }
+  if (fallbackBoundaryTimer !== null) {
+    window.clearTimeout(fallbackBoundaryTimer);
+    fallbackBoundaryTimer = null;
+  }
+}
+
+interface WordToken {
+  start: number;
+  length: number;
+  pauseMs: number;
+}
+
+function tokenizeWords(text: string): WordToken[] {
+  const tokens: WordToken[] = [];
+  const regex = /\S+/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const word = match[0];
+    const lastChar = word[word.length - 1];
+    let pauseMs = 0;
+    if (lastChar === ',' || lastChar === ';') {
+      pauseMs = 120;
+    } else if (lastChar === '.' || lastChar === '!' || lastChar === '?') {
+      pauseMs = 220;
+    }
+    tokens.push({
+      start: match.index,
+      length: word.length,
+      pauseMs,
+    });
+  }
+  return tokens;
 }
 
 export function stopSpeaking(): void {
@@ -186,6 +225,7 @@ export function speakGerman(text: string, opts: SpeakOptions = {}): void {
     }
 
     let started = false;
+    let receivedNativeBoundary = false;
 
     const tryNextCandidate = (reason?: string): void => {
       if (token !== activeToken) return;
@@ -203,6 +243,21 @@ export function speakGerman(text: string, opts: SpeakOptions = {}): void {
       opts.onError?.(reason ?? 'synthesis-failed');
     };
 
+    utterance.onboundary = (event: SpeechSynthesisEvent) => {
+      if (token !== activeToken) return;
+      if (event.name && event.name !== 'word') return;
+      receivedNativeBoundary = true;
+      if (fallbackBoundaryTimer !== null) {
+        window.clearTimeout(fallbackBoundaryTimer);
+        fallbackBoundaryTimer = null;
+      }
+      opts.onBoundary?.({
+        charIndex: event.charIndex ?? 0,
+        charLength:
+          event.charLength && event.charLength > 0 ? event.charLength : 0,
+      });
+    };
+
     utterance.onstart = () => {
       if (token !== activeToken) return;
       started = true;
@@ -211,6 +266,37 @@ export function speakGerman(text: string, opts: SpeakOptions = {}): void {
         startWatchdogTimer = null;
       }
       opts.onStart?.();
+
+      const tokens = tokenizeWords(text);
+      if (tokens.length > 0) {
+        const step = (idx: number) => {
+          if (
+            token !== activeToken ||
+            receivedNativeBoundary ||
+            idx >= tokens.length
+          ) {
+            return;
+          }
+          const current = tokens[idx];
+          opts.onBoundary?.({
+            charIndex: current.start,
+            charLength: current.length,
+          });
+          if (idx + 1 < tokens.length) {
+            const delayMs = Math.max(
+              150,
+              Math.round(
+                (current.length * 65 + current.pauseMs) /
+                  Math.max(0.4, utterance.rate),
+              ),
+            );
+            fallbackBoundaryTimer = window.setTimeout(() => {
+              step(idx + 1);
+            }, delayMs);
+          }
+        };
+        step(0);
+      }
 
       const maxDurationMs = Math.max(5000, text.length * 180);
       endWatchdogTimer = window.setTimeout(() => {

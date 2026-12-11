@@ -137,20 +137,8 @@ export function Header({
             })}
           </nav>
 
-          {/* Right Controls: Install + Progress + Theme Toggle + Voice Settings */}
+          {/* Right Controls: Progress + Install + Theme Toggle + Voice Settings */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {canInstall ? (
-              <button
-                type="button"
-                onClick={onInstallApp}
-                aria-label="Install ESZETT app"
-                className="pressable flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] sm:px-3"
-              >
-                <DownloadSimple size={15} weight="bold" />
-                <span className="hidden sm:inline">Install</span>
-              </button>
-            ) : null}
-
             <div
               className="flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)]"
               title="Mastered words"
@@ -166,6 +154,18 @@ export function Header({
               <span className="font-mono tabular-nums">/ {totalCount}</span>
               <span className="hidden lg:inline">mastered</span>
             </div>
+
+            {canInstall ? (
+              <button
+                type="button"
+                onClick={onInstallApp}
+                aria-label="Install ESZETT app"
+                className="pressable flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] sm:px-3"
+              >
+                <DownloadSimple size={15} weight="bold" />
+                <span className="hidden sm:inline">Install</span>
+              </button>
+            ) : null}
 
             <button
               type="button"

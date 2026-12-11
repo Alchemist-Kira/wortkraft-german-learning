@@ -9,11 +9,14 @@ import {
 } from '@phosphor-icons/react';
 import { DIALOGUES } from '../data/dialogues';
 import { PRONUNCIATION_RULES } from '../data/pronunciationRules';
+import type { SpeechBoundary } from '../lib/speech';
 import type { DialogueEntry } from '../types/vocab';
+import { HighlightedText } from './HighlightedText';
 
 interface PronunciationViewProps {
   speechSupported: boolean;
   speakingKey: string | null;
+  speakingBoundary: SpeechBoundary | null;
   onSpeak: (
     text: string,
     mode: 'normal' | 'slow',
@@ -28,6 +31,7 @@ type SoundsTab = 'rules' | 'dialogues';
 export function PronunciationView({
   speechSupported,
   speakingKey,
+  speakingBoundary,
   onSpeak,
   onStopSpeaking,
 }: PronunciationViewProps) {
@@ -178,7 +182,11 @@ export function PronunciationView({
                     >
                       <div className="min-w-0">
                         <span className="font-semibold text-[var(--text-primary)]">
-                          {ex.german}
+                          <HighlightedText
+                            text={ex.german}
+                            active={isSpeakingNormal || isSpeakingSlow}
+                            boundary={speakingBoundary}
+                          />
                         </span>
                         <span className="mx-1.5 text-[var(--text-secondary)]">·</span>
                         <span className="font-medium text-[var(--accent-text)]">
@@ -309,7 +317,11 @@ export function PronunciationView({
                                 {line.speaker}
                               </span>
                               <p className="text-sm font-medium text-[var(--text-primary)]">
-                                {line.de}
+                                <HighlightedText
+                                  text={line.de}
+                                  active={activeNormal || activeSlow}
+                                  boundary={speakingBoundary}
+                                />
                               </p>
                               {showEnglish ? (
                                 <>

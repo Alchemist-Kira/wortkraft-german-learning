@@ -11,11 +11,14 @@ import {
 } from '@phosphor-icons/react';
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories';
 import { WORDS } from '../data/words';
+import type { SpeechBoundary } from '../lib/speech';
 import type { CategoryId, CefrLevel, WordEntry } from '../types/vocab';
+import { HighlightedText } from './HighlightedText';
 
 interface QuizViewProps {
   speechSupported: boolean;
   speakingKey: string | null;
+  speakingBoundary: SpeechBoundary | null;
   onSpeak: (
     text: string,
     mode: 'normal' | 'slow',
@@ -134,6 +137,7 @@ function buildQuestions(pool: WordEntry[], quizType: QuizType): QuizQuestion[] {
 export function QuizView({
   speechSupported,
   speakingKey,
+  speakingBoundary,
   onSpeak,
   onRecordAnswer,
 }: QuizViewProps) {
@@ -419,7 +423,11 @@ export function QuizView({
                     >
                       <div className="min-w-0">
                         <span className="font-semibold text-[var(--text-primary)]">
-                          {text}
+                          <HighlightedText
+                            text={text}
+                            active={isSpeakingMissed}
+                            boundary={speakingBoundary}
+                          />
                         </span>
                         <span className="mx-2 text-[var(--text-secondary)]">—</span>
                         <span className="text-[var(--text-primary)]">{word.english}</span>
@@ -494,9 +502,18 @@ export function QuizView({
                   Choose the English meaning for:
                 </span>
                 <h2 className="mt-2 text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-                  {currentQuestion.target.article
-                    ? `${currentQuestion.target.article} ${currentQuestion.target.german}`
-                    : currentQuestion.target.german}
+                  <HighlightedText
+                    text={
+                      currentQuestion.target.article
+                        ? `${currentQuestion.target.article} ${currentQuestion.target.german}`
+                        : currentQuestion.target.german
+                    }
+                    active={
+                      speakingKey === `quiz-${currentQuestion.target.id}-normal` ||
+                      speakingKey === `quiz-${currentQuestion.target.id}-slow`
+                    }
+                    boundary={speakingBoundary}
+                  />
                 </h2>
                 <p className="mt-1.5 text-xs text-[var(--accent-text)]">
                   {currentQuestion.target.phonetic}{' '}
@@ -513,9 +530,18 @@ export function QuizView({
                 {selectedId !== null ? (
                   <>
                     <h2 className="mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                      {currentQuestion.target.article
-                        ? `${currentQuestion.target.article} ${currentQuestion.target.german}`
-                        : currentQuestion.target.german}{' '}
+                      <HighlightedText
+                        text={
+                          currentQuestion.target.article
+                            ? `${currentQuestion.target.article} ${currentQuestion.target.german}`
+                            : currentQuestion.target.german
+                        }
+                        active={
+                          speakingKey === `quiz-${currentQuestion.target.id}-normal` ||
+                          speakingKey === `quiz-${currentQuestion.target.id}-slow`
+                        }
+                        boundary={speakingBoundary}
+                      />{' '}
                       <span className="text-base font-normal text-[var(--text-secondary)]">
                         ({currentQuestion.target.english})
                       </span>
@@ -539,9 +565,18 @@ export function QuizView({
                   Complete the German sentence:
                 </span>
                 <h2 className="mt-2 text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-                  {selectedId !== null
-                    ? currentQuestion.target.exampleDe
-                    : currentQuestion.clozeSentence}
+                  {selectedId !== null ? (
+                    <HighlightedText
+                      text={currentQuestion.target.exampleDe}
+                      active={
+                        speakingKey === `quiz-${currentQuestion.target.id}-normal` ||
+                        speakingKey === `quiz-${currentQuestion.target.id}-slow`
+                      }
+                      boundary={speakingBoundary}
+                    />
+                  ) : (
+                    currentQuestion.clozeSentence
+                  )}
                 </h2>
                 <p className="mt-2 text-xs text-[var(--text-secondary)]">
                   {currentQuestion.target.exampleEn}

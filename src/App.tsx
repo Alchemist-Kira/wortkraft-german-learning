@@ -11,6 +11,7 @@ import {
   speakGerman,
   stopSpeaking,
   subscribeVoices,
+  type SpeechBoundary,
 } from './lib/speech';
 import { computeNextReview, type ReviewRating } from './lib/srs';
 import { loadPrefs, loadProgress, savePrefs, saveProgress } from './lib/storage';
@@ -60,6 +61,9 @@ export default function App() {
     );
   });
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
+  const [speakingBoundary, setSpeakingBoundary] = useState<SpeechBoundary | null>(
+    null,
+  );
   const speakingKeyRef = useRef<string | null>(null);
   speakingKeyRef.current = speakingKey;
   const speechSupported = useMemo(() => isSpeechSupported(), []);
@@ -130,6 +134,7 @@ export default function App() {
   const handleModeChange = useCallback((nextMode: StudyMode) => {
     stopSpeaking();
     setSpeakingKey(null);
+    setSpeakingBoundary(null);
     setMode(nextMode);
   }, []);
 
@@ -141,6 +146,7 @@ export default function App() {
   const handleStopSpeaking = useCallback(() => {
     stopSpeaking();
     setSpeakingKey(null);
+    setSpeakingBoundary(null);
   }, []);
 
   const handleSpeak = useCallback(
@@ -155,19 +161,34 @@ export default function App() {
       if (speakingKeyRef.current === key && !onComplete) {
         stopSpeaking();
         setSpeakingKey(null);
+        setSpeakingBoundary(null);
         return;
       }
+      setSpeakingBoundary(null);
       const rate = speed === 'slow' ? prefs.slowRate : prefs.normalRate;
       speakGerman(text, {
         rate,
         voiceURI: prefs.voiceURI || undefined,
         onStart: () => setSpeakingKey(key),
+        onBoundary: (b) => setSpeakingBoundary(b),
         onEnd: () => {
-          setSpeakingKey((cur) => (cur === key ? null : cur));
+          setSpeakingKey((cur) => {
+            if (cur === key) {
+              setSpeakingBoundary(null);
+              return null;
+            }
+            return cur;
+          });
           onComplete?.();
         },
         onError: (reason) => {
-          setSpeakingKey((cur) => (cur === key ? null : cur));
+          setSpeakingKey((cur) => {
+            if (cur === key) {
+              setSpeakingBoundary(null);
+              return null;
+            }
+            return cur;
+          });
           setSpeechError(formatSpeechError(reason));
         },
       });
@@ -362,6 +383,7 @@ export default function App() {
           <ExploreView
             progress={progress}
             speakingKey={speakingKey}
+            speakingBoundary={speakingBoundary}
             speechSupported={speechSupported}
             expandExamples={prefs.expandExamples}
             onToggleExpandExamples={(val) =>
@@ -378,6 +400,7 @@ export default function App() {
           <FlashcardView
             progress={progress}
             speakingKey={speakingKey}
+            speakingBoundary={speakingBoundary}
             speechSupported={speechSupported}
             autoSpeak={prefs.autoSpeak}
             expandExamples={prefs.expandExamples}
@@ -393,6 +416,7 @@ export default function App() {
           <QuizView
             speechSupported={speechSupported}
             speakingKey={speakingKey}
+            speakingBoundary={speakingBoundary}
             onSpeak={handleSpeak}
             onRecordAnswer={handleRecordQuizAnswer}
           />
@@ -402,6 +426,7 @@ export default function App() {
           <PronunciationView
             speechSupported={speechSupported}
             speakingKey={speakingKey}
+            speakingBoundary={speakingBoundary}
             onSpeak={handleSpeak}
             onStopSpeaking={handleStopSpeaking}
           />

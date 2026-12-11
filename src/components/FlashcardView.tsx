@@ -24,12 +24,15 @@ import {
   type ActiveRecording,
 } from '../lib/recorder';
 import { getIntervalHint, isWordDue, type ReviewRating } from '../lib/srs';
+import type { SpeechBoundary } from '../lib/speech';
 import type { CategoryId, CefrLevel, WordEntry, WordProgress, WordStatus } from '../types/vocab';
 import { ArticleBadge } from './ArticleBadge';
+import { HighlightedText } from './HighlightedText';
 
 interface FlashcardViewProps {
   progress: Record<number, WordProgress>;
   speakingKey: string | null;
+  speakingBoundary: SpeechBoundary | null;
   speechSupported: boolean;
   autoSpeak: boolean;
   expandExamples: boolean;
@@ -108,6 +111,7 @@ function matchesScope(
 export function FlashcardView({
   progress,
   speakingKey,
+  speakingBoundary,
   speechSupported,
   autoSpeak,
   expandExamples,
@@ -667,14 +671,48 @@ export function FlashcardView({
 
             {/* German Word Display */}
             <div className="mt-5 text-center sm:mt-6">
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {currentWord.article ? (
-                  <ArticleBadge article={currentWord.article} size="md" align="center" />
-                ) : null}
-                <h2 className="text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-                  {currentWord.german}
-                </h2>
-              </div>
+              {(() => {
+                const isSpeakingWord =
+                  speakingKey === `fc-word-${currentWord.id}-normal` ||
+                  speakingKey === `fc-word-${currentWord.id}-slow`;
+                const isSpeakingArticle = Boolean(
+                  currentWord.article &&
+                    isSpeakingWord &&
+                    speakingBoundary &&
+                    speakingBoundary.charIndex < currentWord.article.length,
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {currentWord.article ? (
+                      <span
+                        className={
+                          isSpeakingArticle
+                            ? 'inline-flex rounded-md ring-2 ring-[var(--accent)] transition-shadow'
+                            : 'inline-flex'
+                        }
+                      >
+                        <ArticleBadge
+                          article={currentWord.article}
+                          size="md"
+                          align="center"
+                        />
+                      </span>
+                    ) : null}
+                    <h2 className="text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+                      <HighlightedText
+                        text={currentWord.german}
+                        active={isSpeakingWord}
+                        boundary={speakingBoundary}
+                        charOffset={
+                          currentWord.article
+                            ? currentWord.article.length + 1
+                            : 0
+                        }
+                      />
+                    </h2>
+                  </div>
+                );
+              })()}
 
               {flipped && currentWord.plural ? (
                 <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
@@ -699,7 +737,11 @@ export function FlashcardView({
               {/* Front Example Preview when expandExamples is enabled */}
               {!flipped && expandExamples ? (
                 <p className="mt-3 text-xs text-[var(--text-secondary)]">
-                  {currentWord.exampleDe}
+                  <HighlightedText
+                    text={currentWord.exampleDe}
+                    active={speakingKey === `fc-ex-${currentWord.id}`}
+                    boundary={speakingBoundary}
+                  />
                 </p>
               ) : null}
 
@@ -1005,7 +1047,11 @@ export function FlashcardView({
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 text-xs">
                       <p className="font-medium text-[var(--text-primary)]">
-                        {currentWord.exampleDe}
+                        <HighlightedText
+                          text={currentWord.exampleDe}
+                          active={speakingKey === `fc-ex-${currentWord.id}`}
+                          boundary={speakingBoundary}
+                        />
                       </p>
                       <p className="text-[var(--text-secondary)]">
                         {currentWord.exampleEn}
