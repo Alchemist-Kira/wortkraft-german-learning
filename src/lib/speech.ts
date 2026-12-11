@@ -1,0 +1,264 @@
+export interface SpeakOptions {
+  rate?: number;
+  voiceURI?: string;
+  onStart?: () => void;
+  onEnd?: () => void;
+  onError?: (reason?: string) => void;
+}
+
+const PREFERRED_VOICE_NAMES = [
+  'katja',
+  'conrad',
+  'amala',
+  'florian',
+  'seraphina',
+  'killian',
+  'anna',
+  'markus',
+  'petra',
+  'hedda',
+  'stefan',
+];
+
+export function isSpeechSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+  );
+}
+
+export function getVoiceTier(voice: SpeechSynthesisVoice): 'neural' | 'standard' {
+  const name = voice.name.toLowerCase();
+  if (
+    name.includes('natural') ||
+    name.includes('neural') ||
+    name.includes('enhanced') ||
+    name.includes('premium') ||
+    name.includes('google')
+  ) {
+    return 'neural';
+  }
+  return 'standard';
+}
+
+function scoreGermanVoice(voice: SpeechSynthesisVoice): number {
+  let score = 0;
+  const lang = voice.lang.toLowerCase();
+  const name = voice.name.toLowerCase();
+
+  if (lang === 'de-de') score += 50;
+  else if (lang.startsWith('de')) score += 25;
+
+  if (name.includes('microsoft')) score += 45;
+  if (name.includes('natural') || name.includes('neural')) score += 35;
+  if (name.includes('enhanced') || name.includes('premium')) score += 30;
+  if (voice.localService) score += 10;
+
+  if (PREFERRED_VOICE_NAMES.some((n) => name.includes(n))) score += 15;
+
+  return score;
+}
+
+export function getGermanVoices(): SpeechSynthesisVoice[] {
+  if (!isSpeechSupported()) return [];
+  const voices = window.speechSynthesis.getVoices();
+  return voices
+    .filter((v) => v.lang.toLowerCase().startsWith('de'))
+    .sort((a, b) => scoreGermanVoice(b) - scoreGermanVoice(a));
+}
+
+export function pickBestGermanVoice(
+  voices: SpeechSynthesisVoice[],
+  preferredURI?: string,
+): SpeechSynthesisVoice | undefined {
+  if (voices.length === 0) return undefined;
+  if (preferredURI) {
+    const exact = voices.find((v) => v.voiceURI === preferredURI);
+    if (exact) return exact;
+  }
+  return voices[0];
+}
+
+export function subscribeVoices(cb: (voices: SpeechSynthesisVoice[]) => void): () => void {
+  if (!isSpeechSupported()) {
+    cb([]);
+    return () => {};
+  }
+
+  const update = () => {
+    cb(getGermanVoices());
+  };
+
+  update();
+
+  const synth = window.speechSynthesis;
+  if (typeof synth.addEventListener === 'function') {
+    synth.addEventListener('voiceschanged', update);
+    return () => {
+      synth.removeEventListener('voiceschanged', update);
+    };
+  }
+
+  const prev = synth.onvoiceschanged;
+  synth.onvoiceschanged = update;
+  return () => {
+    if (synth.onvoiceschanged === update) {
+      synth.onvoiceschanged = prev ?? null;
+    }
+  };
+}
+
+let activeToken = 0;
+let currentUtterance: SpeechSynthesisUtterance | null = null;
+let pendingSpeakTimer: number | null = null;
+let startWatchdogTimer: number | null = null;
+let endWatchdogTimer: number | null = null;
+
+function clearTimers(): void {
+  if (pendingSpeakTimer !== null) {
+    window.clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+  }
+  if (startWatchdogTimer !== null) {
+    window.clearTimeout(startWatchdogTimer);
+    startWatchdogTimer = null;
+  }
+  if (endWatchdogTimer !== null) {
+    window.clearTimeout(endWatchdogTimer);
+    endWatchdogTimer = null;
+  }
+}
+
+export function stopSpeaking(): void {
+  if (!isSpeechSupported()) return;
+  activeToken += 1;
+  clearTimers();
+  currentUtterance = null;
+  const synth = window.speechSynthesis;
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+  }
+}
+
+export function speakGerman(text: string, opts: SpeakOptions = {}): void {
+  if (!isSpeechSupported() || !text.trim()) {
+    opts.onError?.('synthesis-unavailable');
+    return;
+  }
+
+  const synth = window.speechSynthesis;
+  activeToken += 1;
+  const token = activeToken;
+  clearTimers();
+
+  const germanVoices = getGermanVoices();
+  const primaryVoice = pickBestGermanVoice(germanVoices, opts.voiceURI);
+
+  const candidates: Array<SpeechSynthesisVoice | undefined> = primaryVoice
+    ? [
+        primaryVoice,
+        ...germanVoices.filter((v) => v.voiceURI !== primaryVoice.voiceURI),
+      ].slice(0, 3)
+    : [undefined];
+
+  const attemptSpeak = (candidateIdx: number): void => {
+    if (token !== activeToken) return;
+    const voice = candidates[candidateIdx];
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    currentUtterance = utterance;
+    utterance.rate = opts.rate ?? 1.0;
+    utterance.pitch = 1;
+
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    } else {
+      utterance.lang = 'de-DE';
+    }
+
+    let started = false;
+
+    const tryNextCandidate = (reason?: string): void => {
+      if (token !== activeToken) return;
+      if (candidateIdx + 1 < candidates.length) {
+        if (synth.speaking || synth.pending) {
+          synth.cancel();
+        }
+        pendingSpeakTimer = window.setTimeout(() => {
+          if (token === activeToken) {
+            attemptSpeak(candidateIdx + 1);
+          }
+        }, 50);
+        return;
+      }
+      opts.onError?.(reason ?? 'synthesis-failed');
+    };
+
+    utterance.onstart = () => {
+      if (token !== activeToken) return;
+      started = true;
+      if (startWatchdogTimer !== null) {
+        window.clearTimeout(startWatchdogTimer);
+        startWatchdogTimer = null;
+      }
+      opts.onStart?.();
+
+      const maxDurationMs = Math.max(5000, text.length * 180);
+      endWatchdogTimer = window.setTimeout(() => {
+        if (token === activeToken) {
+          if (currentUtterance === utterance) currentUtterance = null;
+          opts.onEnd?.();
+        }
+      }, maxDurationMs);
+    };
+
+    utterance.onend = () => {
+      if (token !== activeToken) return;
+      clearTimers();
+      if (currentUtterance === utterance) currentUtterance = null;
+      opts.onEnd?.();
+    };
+
+    utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
+      if (token !== activeToken) return;
+      clearTimers();
+      if (currentUtterance === utterance) currentUtterance = null;
+
+      const reason = event?.error;
+      if (reason === 'canceled' || reason === 'interrupted') {
+        opts.onEnd?.();
+        return;
+      }
+
+      tryNextCandidate(reason);
+    };
+
+    if (synth.paused) {
+      synth.resume();
+    }
+
+    synth.speak(utterance);
+
+    startWatchdogTimer = window.setTimeout(() => {
+      if (token !== activeToken || started) return;
+      if (currentUtterance === utterance) currentUtterance = null;
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+      }
+      tryNextCandidate('synthesis-failed');
+    }, 1800);
+  };
+
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    pendingSpeakTimer = window.setTimeout(() => {
+      if (token === activeToken) {
+        attemptSpeak(0);
+      }
+    }, 50);
+  } else {
+    attemptSpeak(0);
+  }
+}

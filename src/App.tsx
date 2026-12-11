@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X } from '@phosphor-icons/react';
+import { ExploreView } from './components/ExploreView';
+import { FlashcardView } from './components/FlashcardView';
+import { Header } from './components/Header';
+import { PronunciationView } from './components/PronunciationView';
+import { QuizView } from './components/QuizView';
+import { WORDS } from './data/words';
+import {
+  isSpeechSupported,
+  speakGerman,
+  stopSpeaking,
+  subscribeVoices,
+} from './lib/speech';
+import { loadPrefs, loadProgress, savePrefs, saveProgress } from './lib/storage';
+import type { StudyMode, UserPrefs, WordProgress, WordStatus } from './types/vocab';
+
+const NEXT_STATUS: Record<WordStatus, WordStatus> = {
+  new: 'learning',
+  learning: 'mastered',
+  mastered: 'new',
+};
+
+function formatSpeechError(reason?: string): string {
+  switch (reason) {
+    case 'not-allowed':
+      return 'Browser blocked audio playback. Interact with the page or allow sound permissions, then tap Listen again.';
+    case 'network':
+      return 'German voice could not reach the speech service. Try selecting another German voice in Voice settings.';
+    case 'language-unavailable':
+    case 'voice-unavailable':
+      return 'No German speech voice is available in this browser. Open Voice settings or install a German (de-DE) voice in system settings.';
+    default:
+      return 'Could not play German audio with the selected voice. Try picking another German voice in Voice settings.';
+  }
+}
+
+export default function App() {
+  const [mode, setMode] = useState<StudyMode>('explore');
+  const [progress, setProgress] = useState<Record<number, WordProgress>>(() =>
+    loadProgress(),
+  );
+  const [prefs, setPrefs] = useState<UserPrefs>(() => loadPrefs());
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voicesLoaded, setVoicesLoaded] = useState(false);
+  const [voiceBannerDismissed, setVoiceBannerDismissed] = useState(false);
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const [speakingKey, setSpeakingKey] = useState<string | null>(null);
+  const speakingKeyRef = useRef<string | null>(null);
+  speakingKeyRef.current = speakingKey;
+  const speechSupported = useMemo(() => isSpeechSupported(), []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs.theme;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute(
+        'content',
+        prefs.theme === 'dark' ? '#171411' : '#F2ECE1',
+      );
+    }
+  }, [prefs.theme]);
+
+  useEffect(() => {
+    let settled = false;
+    const unsubscribe = subscribeVoices((list) => {
+      setVoices(list);
+      if (list.length > 0) {
+        settled = true;
+        setVoicesLoaded(true);
+      }
+    });
+    const timer = window.setTimeout(() => {
+      if (!settled) setVoicesLoaded(true);
+    }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+      stopSpeaking();
+    };
+  }, []);
+
+  useEffect(() => {
+    saveProgress(progress);
+  }, [progress]);
+
+  useEffect(() => {
+    savePrefs(prefs);
+  }, [prefs]);
+
+  const masteredCount = useMemo(() => {
+    let count = 0;
+    for (const id in progress) {
+      if (progress[id]?.status === 'mastered') count += 1;
+    }
+    return count;
+  }, [progress]);
+
+  const handleUpdatePrefs = useCallback((patch: Partial<UserPrefs>) => {
+    setSpeechError(null);
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSpeak = useCallback(
+    (text: string, speed: 'normal' | 'slow', key: string) => {
+      if (!speechSupported) return;
+      setSpeechError(null);
+      if (speakingKeyRef.current === key) {
+        stopSpeaking();
+        setSpeakingKey(null);
+        return;
+      }
+      const rate = speed === 'slow' ? prefs.slowRate : prefs.normalRate;
+      speakGerman(text, {
+        rate,
+        voiceURI: prefs.voiceURI || undefined,
+        onStart: () => setSpeakingKey(key),
+        onEnd: () => setSpeakingKey((cur) => (cur === key ? null : cur)),
+        onError: (reason) => {
+          setSpeakingKey((cur) => (cur === key ? null : cur));
+          setSpeechError(formatSpeechError(reason));
+        },
+      });
+    },
+    [speechSupported, prefs.slowRate, prefs.normalRate, prefs.voiceURI],
+  );
+
+  const handleTestVoice = useCallback(() => {
+    handleSpeak(
+      'Guten Tag! So klingt die natürliche deutsche Aussprache.',
+      'normal',
+      'test-voice',
+    );
+  }, [handleSpeak]);
+
+  const handleToggleSave = useCallback((id: number) => {
+    setProgress((prev) => {
+      const existing = prev[id] ?? {
+        status: 'new' as WordStatus,
+        saved: false,
+        reviewCount: 0,
+      };
+      return {
+        ...prev,
+        [id]: {
+          ...existing,
+          saved: !existing.saved,
+        },
+      };
+    });
+  }, []);
+
+  const handleCycleStatus = useCallback((id: number) => {
+    setProgress((prev) => {
+      const existing = prev[id] ?? {
+        status: 'new' as WordStatus,
+        saved: false,
+        reviewCount: 0,
+      };
+      return {
+        ...prev,
+        [id]: {
+          ...existing,
+          status: NEXT_STATUS[existing.status],
+          reviewCount: existing.reviewCount + 1,
+          lastReviewed: Date.now(),
+        },
+      };
+    });
+  }, []);
+
+  const handleSetStatus = useCallback((id: number, status: WordStatus) => {
+    setProgress((prev) => {
+      const existing = prev[id] ?? {
+        status: 'new' as WordStatus,
+        saved: false,
+        reviewCount: 0,
+      };
+      return {
+        ...prev,
+        [id]: {
+          ...existing,
+          status,
+          reviewCount: existing.reviewCount + 1,
+          lastReviewed: Date.now(),
+        },
+      };
+    });
+  }, []);
+
+  const handleRecordQuizAnswer = useCallback((id: number, correct: boolean) => {
+    setProgress((prev) => {
+      const existing = prev[id] ?? {
+        status: 'new' as WordStatus,
+        saved: false,
+        reviewCount: 0,
+      };
+      const nextStatus: WordStatus =
+        existing.status === 'mastered' && correct ? 'mastered' : 'learning';
+      return {
+        ...prev,
+        [id]: {
+          ...existing,
+          status: nextStatus,
+          reviewCount: existing.reviewCount + 1,
+          lastReviewed: Date.now(),
+        },
+      };
+    });
+  }, []);
+
+  const handleResetProgress = useCallback(() => {
+    setProgress({});
+  }, []);
+
+  const showNoGermanVoiceNotice =
+    speechSupported && voicesLoaded && voices.length === 0 && !voiceBannerDismissed;
+
+  return (
+    <div className="min-h-[100dvh] overflow-x-clip bg-[var(--bg-page)] text-[var(--text-primary)]">
+      <Header
+        mode={mode}
+        onModeChange={setMode}
+        masteredCount={masteredCount}
+        totalCount={WORDS.length}
+        voices={voices}
+        speechSupported={speechSupported}
+        speechError={speechError}
+        prefs={prefs}
+        onUpdatePrefs={handleUpdatePrefs}
+        onTestVoice={handleTestVoice}
+        onResetProgress={handleResetProgress}
+      />
+
+      <main className="mx-auto max-w-7xl px-3 pt-4 pb-24 sm:px-6 sm:pt-6 md:pb-8">
+        {speechError ? (
+          <div
+            role="alert"
+            style={{
+              backgroundColor: 'var(--danger-bg)',
+              borderColor: 'var(--danger-border)',
+              color: 'var(--danger-text)',
+            }}
+            className="mb-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs"
+          >
+            <p className="leading-relaxed">{speechError}</p>
+            <button
+              type="button"
+              onClick={() => setSpeechError(null)}
+              aria-label="Dismiss audio error"
+              className="pressable shrink-0 rounded-md p-1 opacity-80 hover:opacity-100"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : null}
+
+        {showNoGermanVoiceNotice ? (
+          <div
+            style={{
+              backgroundColor: 'var(--learning-bg)',
+              borderColor: 'var(--learning-border)',
+              color: 'var(--learning-text)',
+            }}
+            className="mb-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs"
+          >
+            <p className="leading-relaxed">
+              No German speech voice was found in this browser yet. Open Wortkraft in Microsoft Edge or Chrome, or install a German (de-DE) voice in your device Speech settings.
+            </p>
+            <button
+              type="button"
+              onClick={() => setVoiceBannerDismissed(true)}
+              aria-label="Dismiss voice notice"
+              className="pressable shrink-0 rounded-md p-1 opacity-80 hover:opacity-100"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : null}
+
+        {mode === 'explore' ? (
+          <ExploreView
+            progress={progress}
+            speakingKey={speakingKey}
+            speechSupported={speechSupported}
+            onSpeak={handleSpeak}
+            onToggleSave={handleToggleSave}
+            onCycleStatus={handleCycleStatus}
+          />
+        ) : null}
+
+        {mode === 'flashcards' ? (
+          <FlashcardView
+            progress={progress}
+            speakingKey={speakingKey}
+            speechSupported={speechSupported}
+            autoSpeak={prefs.autoSpeak}
+            onToggleAutoSpeak={(val) => handleUpdatePrefs({ autoSpeak: val })}
+            onSpeak={handleSpeak}
+            onSetStatus={handleSetStatus}
+            onToggleSave={handleToggleSave}
+          />
+        ) : null}
+
+        {mode === 'quiz' ? (
+          <QuizView
+            speechSupported={speechSupported}
+            speakingKey={speakingKey}
+            onSpeak={handleSpeak}
+            onRecordAnswer={handleRecordQuizAnswer}
+          />
+        ) : null}
+
+        {mode === 'sounds' ? (
+          <PronunciationView
+            speechSupported={speechSupported}
+            speakingKey={speakingKey}
+            onSpeak={handleSpeak}
+          />
+        ) : null}
+      </main>
+    </div>
+  );
+}
