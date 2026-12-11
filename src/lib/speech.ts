@@ -23,12 +23,16 @@ const OTHER_NATIVE_VOICES = [
   'vicki',
 ];
 
-export function isSpeechSupported(): boolean {
+function hasWebSpeech(): boolean {
   return (
     typeof window !== 'undefined' &&
     'speechSynthesis' in window &&
     typeof SpeechSynthesisUtterance !== 'undefined'
   );
+}
+
+export function isSpeechSupported(): boolean {
+  return typeof window !== 'undefined' && (typeof Audio !== 'undefined' || hasWebSpeech());
 }
 
 export function getVoiceTier(voice: SpeechSynthesisVoice): 'neural' | 'standard' {
@@ -74,7 +78,7 @@ function scoreGermanVoice(voice: SpeechSynthesisVoice): number {
 }
 
 export function getGermanVoices(): SpeechSynthesisVoice[] {
-  if (!isSpeechSupported()) return [];
+  if (!hasWebSpeech()) return [];
   const voices = window.speechSynthesis.getVoices();
   return voices
     .filter((v) => normalizeLang(v.lang).startsWith('de'))
@@ -94,7 +98,7 @@ export function pickBestGermanVoice(
 }
 
 export function subscribeVoices(cb: (voices: SpeechSynthesisVoice[]) => void): () => void {
-  if (!isSpeechSupported()) {
+  if (!hasWebSpeech()) {
     cb([]);
     return () => {};
   }
@@ -122,6 +126,29 @@ export function subscribeVoices(cb: (voices: SpeechSynthesisVoice[]) => void): (
   };
 }
 
+interface AudioManifestEntry {
+  f: string;
+  w: Array<[number, number, number, number]>;
+}
+
+type AudioManifest = Record<string, AudioManifestEntry>;
+
+let audioManifest: AudioManifest | null = null;
+let audioEl: HTMLAudioElement | null = null;
+let audioRafId: number | null = null;
+let audioSessionCleanup: (() => void) | null = null;
+
+if (typeof window !== 'undefined' && typeof fetch === 'function') {
+  fetch('/audio/manifest.json')
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data: AudioManifest | null) => {
+      if (data && typeof data === 'object') {
+        audioManifest = data;
+      }
+    })
+    .catch(() => {});
+}
+
 let activeToken = 0;
 let currentUtterance: SpeechSynthesisUtterance | null = null;
 let pendingSpeakTimer: number | null = null;
@@ -129,7 +156,29 @@ let startWatchdogTimer: number | null = null;
 let endWatchdogTimer: number | null = null;
 let fallbackBoundaryTimer: number | null = null;
 
+function stopAudioPlayback(): void {
+  if (audioRafId !== null && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(audioRafId);
+    audioRafId = null;
+  }
+  if (audioSessionCleanup) {
+    audioSessionCleanup();
+    audioSessionCleanup = null;
+  }
+  if (audioEl) {
+    audioEl.pause();
+    if (audioEl.readyState > 0) {
+      try {
+        audioEl.currentTime = 0;
+      } catch {
+        // Ignore seek errors while media metadata is still loading
+      }
+    }
+  }
+}
+
 function clearTimers(): void {
+  stopAudioPlayback();
   if (pendingSpeakTimer !== null) {
     window.clearTimeout(pendingSpeakTimer);
     pendingSpeakTimer = null;
@@ -181,38 +230,56 @@ function tokenizeWords(text: string): WordToken[] {
 }
 
 export function stopSpeaking(): void {
-  if (!isSpeechSupported()) return;
+  if (typeof window === 'undefined') return;
   activeToken += 1;
   clearTimers();
   currentUtterance = null;
-  const synth = window.speechSynthesis;
-  if (synth.speaking || synth.pending) {
-    synth.cancel();
+  if (hasWebSpeech()) {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+    }
   }
 }
 
 export function speakGerman(text: string, opts: SpeakOptions = {}): void {
-  if (!isSpeechSupported() || !text.trim()) {
+  const trimmed = text.trim();
+  if (typeof window === 'undefined' || !trimmed) {
     opts.onError?.('synthesis-unavailable');
     return;
   }
 
-  const synth = window.speechSynthesis;
   activeToken += 1;
   const token = activeToken;
   clearTimers();
+  currentUtterance = null;
 
-  const germanVoices = getGermanVoices();
-  const primaryVoice = pickBestGermanVoice(germanVoices, opts.voiceURI);
+  if (hasWebSpeech()) {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+    }
+  }
 
-  const candidates: Array<SpeechSynthesisVoice | undefined> = primaryVoice
-    ? [
-        primaryVoice,
-        ...germanVoices.filter((v) => v.voiceURI !== primaryVoice.voiceURI),
-      ].slice(0, 3)
-    : [undefined];
+  const startWebSpeechFallback = (): void => {
+    if (token !== activeToken) return;
+    if (!hasWebSpeech()) {
+      opts.onError?.('synthesis-unavailable');
+      return;
+    }
 
-  const attemptSpeak = (candidateIdx: number): void => {
+    const synth = window.speechSynthesis;
+    const germanVoices = getGermanVoices();
+    const primaryVoice = pickBestGermanVoice(germanVoices, opts.voiceURI);
+
+    const candidates: Array<SpeechSynthesisVoice | undefined> = primaryVoice
+      ? [
+          primaryVoice,
+          ...germanVoices.filter((v) => v.voiceURI !== primaryVoice.voiceURI),
+        ].slice(0, 3)
+      : [undefined];
+
+    const attemptSpeak = (candidateIdx: number): void => {
     if (token !== activeToken) return;
     const voice = candidates[candidateIdx];
 
@@ -363,11 +430,94 @@ export function speakGerman(text: string, opts: SpeakOptions = {}): void {
       if (currentUtterance === utterance) currentUtterance = null;
       tryNextCandidate('synthesis-failed');
     }, 4000);
+    };
+
+    // Call speak() synchronously inside the user gesture so mobile/HTTPS origins never block playback
+    attemptSpeak(0);
   };
 
-  if (synth.speaking || synth.pending) {
-    synth.cancel();
+  const entry = audioManifest?.[trimmed];
+  if (entry && typeof Audio !== 'undefined') {
+    const audio = audioEl ?? (audioEl = new Audio());
+    const rate = opts.rate ?? 1.0;
+    let started = false;
+    let lastWordIdx = -1;
+    let fallenBack = false;
+
+    const emitWordForTime = (ms: number) => {
+      if (entry.w.length === 0) return;
+      let wordIdx = 0;
+      for (let i = 0; i < entry.w.length; i += 1) {
+        if (entry.w[i][0] <= ms) {
+          wordIdx = i;
+        } else {
+          break;
+        }
+      }
+      if (wordIdx !== lastWordIdx) {
+        lastWordIdx = wordIdx;
+        const w = entry.w[wordIdx];
+        opts.onBoundary?.({ charIndex: w[2], charLength: w[3] });
+      }
+    };
+
+    const syncLoop = () => {
+      if (token !== activeToken || fallenBack || audioEl !== audio) return;
+      emitWordForTime(audio.currentTime * 1000);
+      if (!audio.paused && !audio.ended) {
+        audioRafId = window.requestAnimationFrame(syncLoop);
+      }
+    };
+
+    const onPlaying = () => {
+      if (token !== activeToken || fallenBack) return;
+      audio.playbackRate = rate;
+      if (!started) {
+        started = true;
+        opts.onStart?.();
+      }
+      if (audioRafId !== null) {
+        window.cancelAnimationFrame(audioRafId);
+      }
+      syncLoop();
+    };
+
+    const onEnded = () => {
+      if (token !== activeToken || fallenBack) return;
+      clearTimers();
+      opts.onEnd?.();
+    };
+
+    const onError = () => {
+      if (token !== activeToken || fallenBack) return;
+      fallenBack = true;
+      clearTimers();
+      startWebSpeechFallback();
+    };
+
+    const cleanup = () => {
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
+    };
+
+    audioSessionCleanup = cleanup;
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
+
+    audio.src = `/audio/${entry.f}.mp3`;
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        onError();
+      });
+    }
+    return;
   }
-  // Call speak() synchronously inside the user gesture so mobile/HTTPS origins never block playback
-  attemptSpeak(0);
+
+  startWebSpeechFallback();
 }
