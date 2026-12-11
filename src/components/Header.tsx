@@ -3,6 +3,7 @@ import {
   Books,
   Cards,
   CheckCircle,
+  DownloadSimple,
   Exam,
   Moon,
   SlidersHorizontal,
@@ -26,6 +27,9 @@ interface HeaderProps {
   onUpdatePrefs: (patch: Partial<UserPrefs>) => void;
   onTestVoice: () => void;
   onResetProgress: () => void;
+  canInstall: boolean;
+  isStandalone: boolean;
+  onInstallApp: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -58,6 +62,9 @@ export function Header({
   onUpdatePrefs,
   onTestVoice,
   onResetProgress,
+  canInstall,
+  isStandalone,
+  onInstallApp,
 }: HeaderProps) {
   const [open, setOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -89,9 +96,11 @@ export function Header({
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
           {/* Brand */}
           <div className="flex shrink-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-white shadow-xs">
-              <span className="text-sm font-bold tracking-tight">W</span>
-            </div>
+            <img
+              src="/icon.svg"
+              alt=""
+              className="h-8 w-8 rounded-lg shadow-xs"
+            />
             <div className="leading-tight">
               <span className="block text-sm font-semibold tracking-tight text-[var(--text-primary)]">
                 Wortkraft
@@ -128,8 +137,20 @@ export function Header({
             })}
           </nav>
 
-          {/* Right Controls: Progress + Theme Toggle + Voice Settings */}
+          {/* Right Controls: Install + Progress + Theme Toggle + Voice Settings */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {canInstall ? (
+              <button
+                type="button"
+                onClick={onInstallApp}
+                aria-label="Install Wortkraft app"
+                className="pressable flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] sm:px-3"
+              >
+                <DownloadSimple size={15} weight="bold" />
+                <span className="hidden sm:inline">Install</span>
+              </button>
+            ) : null}
+
             <div
               className="flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)]"
               title="Mastered words"
@@ -346,8 +367,26 @@ export function Header({
               </div>
             )}
 
-            {/* Reset Learning Progress */}
-            <div className="mt-4 border-t border-[var(--border-default)] pt-3">
+            {/* Install & Reset Learning Progress */}
+            <div className="mt-4 space-y-2 border-t border-[var(--border-default)] pt-3">
+              {canInstall ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeSettings();
+                    onInstallApp();
+                  }}
+                  className="pressable flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-2 text-xs font-medium text-[var(--accent-text)]"
+                >
+                  <DownloadSimple size={15} weight="bold" />
+                  <span>Install App on Device</span>
+                </button>
+              ) : !isStandalone ? (
+                <p className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  To install on mobile: open your browser menu and select Add to Home Screen or Install App.
+                </p>
+              ) : null}
+
               {!confirmReset ? (
                 <button
                   type="button"

@@ -15,6 +15,11 @@ import {
 import { loadPrefs, loadProgress, savePrefs, saveProgress } from './lib/storage';
 import type { StudyMode, UserPrefs, WordProgress, WordStatus } from './types/vocab';
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 const NEXT_STATUS: Record<WordStatus, WordStatus> = {
   new: 'learning',
   learning: 'mastered',
@@ -45,6 +50,14 @@ export default function App() {
   const [voicesLoaded, setVoicesLoaded] = useState(false);
   const [voiceBannerDismissed, setVoiceBannerDismissed] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+    );
+  });
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
   const speakingKeyRef = useRef<string | null>(null);
   speakingKeyRef.current = speakingKey;
@@ -60,6 +73,23 @@ export default function App() {
       );
     }
   }, [prefs.theme]);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     let settled = false;
@@ -213,6 +243,15 @@ export default function App() {
     setProgress({});
   }, []);
 
+  const handleInstallApp = useCallback(async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const result = await installPrompt.userChoice;
+    if (result.outcome === 'accepted') {
+      setInstallPrompt(null);
+    }
+  }, [installPrompt]);
+
   const showNoGermanVoiceNotice =
     speechSupported && voicesLoaded && voices.length === 0 && !voiceBannerDismissed;
 
@@ -230,6 +269,9 @@ export default function App() {
         onUpdatePrefs={handleUpdatePrefs}
         onTestVoice={handleTestVoice}
         onResetProgress={handleResetProgress}
+        canInstall={Boolean(installPrompt) && !isStandalone}
+        isStandalone={isStandalone}
+        onInstallApp={handleInstallApp}
       />
 
       <main className="mx-auto max-w-7xl px-3 pt-4 pb-24 sm:px-6 sm:pt-6 md:pb-8">
