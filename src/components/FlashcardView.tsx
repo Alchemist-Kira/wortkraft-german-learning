@@ -11,7 +11,8 @@ import {
 } from '@phosphor-icons/react';
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories';
 import { WORD_BY_ID, WORDS } from '../data/words';
-import type { CategoryId, CefrLevel, Gender, WordEntry, WordProgress, WordStatus } from '../types/vocab';
+import type { CategoryId, CefrLevel, WordEntry, WordProgress, WordStatus } from '../types/vocab';
+import { ArticleBadge } from './ArticleBadge';
 
 interface FlashcardViewProps {
   progress: Record<number, WordProgress>;
@@ -25,24 +26,6 @@ interface FlashcardViewProps {
 }
 
 type DeckScope = 'all' | 'due' | 'saved' | CategoryId;
-
-const GENDER_STYLE: Record<Gender, CSSProperties> = {
-  der: {
-    backgroundColor: 'var(--der-bg)',
-    color: 'var(--der-text)',
-    borderColor: 'var(--der-border)',
-  },
-  die: {
-    backgroundColor: 'var(--die-bg)',
-    color: 'var(--die-text)',
-    borderColor: 'var(--die-border)',
-  },
-  das: {
-    backgroundColor: 'var(--das-bg)',
-    color: 'var(--das-text)',
-    borderColor: 'var(--das-border)',
-  },
-};
 
 const STATUS_BADGE_STYLE: Record<WordStatus, { label: string; style: CSSProperties }> = {
   new: {
@@ -432,12 +415,7 @@ export function FlashcardView({
             <div className="mt-5 text-center sm:mt-6">
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {currentWord.article ? (
-                  <span
-                    style={GENDER_STYLE[currentWord.article]}
-                    className="rounded-full border px-2.5 py-0.5 text-sm font-medium"
-                  >
-                    {currentWord.article}
-                  </span>
+                  <ArticleBadge article={currentWord.article} size="md" align="center" />
                 ) : null}
                 <h2 className="text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-4xl">
                   {currentWord.german}

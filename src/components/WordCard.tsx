@@ -9,7 +9,8 @@ import {
   Metronome,
   SpeakerHigh,
 } from '@phosphor-icons/react';
-import type { Gender, WordEntry, WordProgress, WordStatus } from '../types/vocab';
+import type { WordEntry, WordProgress, WordStatus } from '../types/vocab';
+import { ArticleBadge } from './ArticleBadge';
 
 interface WordCardProps {
   word: WordEntry;
@@ -22,24 +23,6 @@ interface WordCardProps {
   onToggleSave: (id: number) => void;
   onCycleStatus: (id: number) => void;
 }
-
-const GENDER_STYLE: Record<Gender, CSSProperties> = {
-  der: {
-    backgroundColor: 'var(--der-bg)',
-    color: 'var(--der-text)',
-    borderColor: 'var(--der-border)',
-  },
-  die: {
-    backgroundColor: 'var(--die-bg)',
-    color: 'var(--die-text)',
-    borderColor: 'var(--die-border)',
-  },
-  das: {
-    backgroundColor: 'var(--das-bg)',
-    color: 'var(--das-text)',
-    borderColor: 'var(--das-border)',
-  },
-};
 
 const STATUS_META: Record<
   WordStatus,
@@ -105,12 +88,7 @@ export const WordCard = memo(function WordCard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-1.5">
               {word.article ? (
-                <span
-                  style={GENDER_STYLE[word.article]}
-                  className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium"
-                >
-                  {word.article}
-                </span>
+                <ArticleBadge article={word.article} size="sm" align="left" />
               ) : null}
               <h3 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
                 {word.german}
