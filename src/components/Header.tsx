@@ -97,16 +97,16 @@ export function Header({
           {/* Brand */}
           <div className="flex shrink-0 items-center gap-2.5">
             <img
-              src="/icon.svg"
+              src="/icons/icon-192.png"
               alt=""
               className="h-8 w-8 rounded-lg shadow-xs"
             />
             <div className="leading-tight">
-              <span className="block text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-                Wortkraft
+              <span className="block text-sm font-bold tracking-wide text-[var(--text-primary)]">
+                ESZETT
               </span>
               <span className="hidden text-xs text-[var(--text-secondary)] sm:block">
-                German Vocabulary
+                German Language App
               </span>
             </div>
           </div>
@@ -143,7 +143,7 @@ export function Header({
               <button
                 type="button"
                 onClick={onInstallApp}
-                aria-label="Install Wortkraft app"
+                aria-label="Install ESZETT app"
                 className="pressable flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] sm:px-3"
               >
                 <DownloadSimple size={15} weight="bold" />

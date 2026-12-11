@@ -15,3 +15,6 @@ dist-ssr/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Local source artwork
+need edit.jpeg

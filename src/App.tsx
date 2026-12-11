@@ -307,7 +307,7 @@ export default function App() {
             className="mb-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs"
           >
             <p className="leading-relaxed">
-              No German speech voice was found in this browser yet. Open Wortkraft in Microsoft Edge or Chrome, or install a German (de-DE) voice in your device Speech settings.
+              No German speech voice was found in this browser yet. Open ESZETT in Microsoft Edge or Chrome, or install a German (de-DE) voice in your device Speech settings.
             </p>
             <button
               type="button"

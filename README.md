@@ -1,4 +1,4 @@
-# Wortkraft
+# ESZETT — German Language App
 
 A responsive German vocabulary and pronunciation learning web application built with React, TypeScript, Vite, and Tailwind CSS v4.
 
