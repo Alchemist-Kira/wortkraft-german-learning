@@ -11,7 +11,14 @@ import {
 import { CATEGORIES } from '../data/categories';
 import { CATEGORY_COUNTS, WORDS } from '../data/words';
 import type { SpeechBoundary } from '../lib/speech';
-import type { CategoryId, CefrLevel, WordProgress, WordStatus } from '../types/vocab';
+import { loadViewState, saveViewStatePatch } from '../lib/storage';
+import type {
+  CategoryId,
+  CefrLevel,
+  ExploreStatusFilter,
+  WordProgress,
+  WordStatus,
+} from '../types/vocab';
 import { WordCard } from './WordCard';
 
 interface ExploreViewProps {
@@ -32,7 +39,7 @@ interface ExploreViewProps {
   onCycleStatus: (id: number) => void;
 }
 
-type StatusFilter = 'all' | WordStatus | 'saved';
+type StatusFilter = ExploreStatusFilter;
 type LevelFilter = 'all' | CefrLevel;
 
 const PAGE_SIZE = 60;
@@ -49,20 +56,38 @@ export function ExploreView({
   onToggleSave,
   onCycleStatus,
 }: ExploreViewProps) {
-  const [query, setQuery] = useState('');
+  const [initialExplore] = useState(() => loadViewState().explore);
+  const [query, setQuery] = useState(initialExplore.query);
   const deferredQuery = useDeferredValue(query);
-  const [category, setCategory] = useState<'all' | CategoryId>('all');
-  const [level, setLevel] = useState<LevelFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [category, setCategory] = useState<'all' | CategoryId>(initialExplore.category);
+  const [level, setLevel] = useState<LevelFilter>(initialExplore.level);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    initialExplore.statusFilter,
+  );
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [visibleLimit, setVisibleLimit] = useState(initialExplore.visibleLimit);
 
   // Hands-free listening playlist state
   const [playlistActive, setPlaylistActive] = useState(false);
   const [playlistIndex, setPlaylistIndex] = useState(0);
-  const [includeExampleInPlaylist, setIncludeExampleInPlaylist] = useState(true);
+  const [includeExampleInPlaylist, setIncludeExampleInPlaylist] = useState(
+    initialExplore.includeExampleInPlaylist,
+  );
   const playlistRunIdRef = useRef(0);
   const playlistTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    saveViewStatePatch({
+      explore: {
+        query,
+        category,
+        level,
+        statusFilter,
+        visibleLimit,
+        includeExampleInPlaylist,
+      },
+    });
+  }, [query, category, level, statusFilter, visibleLimit, includeExampleInPlaylist]);
 
   const filteredWords = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();

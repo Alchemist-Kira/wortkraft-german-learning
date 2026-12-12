@@ -25,7 +25,14 @@ import {
 } from '../lib/recorder';
 import { getIntervalHint, isWordDue, type ReviewRating } from '../lib/srs';
 import type { SpeechBoundary } from '../lib/speech';
-import type { CategoryId, CefrLevel, WordEntry, WordProgress, WordStatus } from '../types/vocab';
+import { loadViewState, saveViewStatePatch } from '../lib/storage';
+import type {
+  CefrLevel,
+  FlashcardDeckScope,
+  WordEntry,
+  WordProgress,
+  WordStatus,
+} from '../types/vocab';
 import { ArticleBadge } from './ArticleBadge';
 import { HighlightedText } from './HighlightedText';
 
@@ -48,7 +55,7 @@ interface FlashcardViewProps {
   onToggleSave: (id: number) => void;
 }
 
-type DeckScope = 'all' | 'due' | 'saved' | CategoryId;
+type DeckScope = FlashcardDeckScope;
 type ShadowPhase = 'idle' | 'listening' | 'speak' | 'done';
 
 const STATUS_BADGE_STYLE: Record<WordStatus, { label: string; style: CSSProperties }> = {
@@ -121,15 +128,34 @@ export function FlashcardView({
   onRateWord,
   onToggleSave,
 }: FlashcardViewProps) {
-  const [scope, setScope] = useState<DeckScope>('due');
-  const [level, setLevel] = useState<'all' | CefrLevel>('all');
-  const [showPhoneticFront, setShowPhoneticFront] = useState(true);
-  const [shadowMode, setShadowMode] = useState(false);
-  const [queueIds, setQueueIds] = useState<number[]>(() =>
-    WORDS.filter((w) => isWordDue(progress[w.id])).map((w) => w.id),
+  const [initialFlashcards] = useState(() => loadViewState().flashcards);
+  const [scope, setScope] = useState<DeckScope>(initialFlashcards.scope);
+  const [level, setLevel] = useState<'all' | CefrLevel>(initialFlashcards.level);
+  const [showPhoneticFront, setShowPhoneticFront] = useState(
+    initialFlashcards.showPhoneticFront,
   );
-  const [index, setIndex] = useState(0);
+  const [shadowMode, setShadowMode] = useState(initialFlashcards.shadowMode);
+  const [queueIds, setQueueIds] = useState<number[]>(() =>
+    WORDS.filter((w) =>
+      matchesScope(w, initialFlashcards.scope, initialFlashcards.level, progress),
+    ).map((w) => w.id),
+  );
+  const [index, setIndex] = useState(() =>
+    queueIds.length > 0 ? Math.min(initialFlashcards.index, queueIds.length - 1) : 0,
+  );
   const [flipped, setFlipped] = useState(false);
+
+  useEffect(() => {
+    saveViewStatePatch({
+      flashcards: {
+        scope,
+        level,
+        showPhoneticFront,
+        shadowMode,
+        index,
+      },
+    });
+  }, [scope, level, showPhoneticFront, shadowMode, index]);
 
   // Shadowing timer & local MediaRecorder state
   const [shadowPhase, setShadowPhase] = useState<ShadowPhase>('idle');

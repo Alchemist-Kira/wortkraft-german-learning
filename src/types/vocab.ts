@@ -89,6 +89,39 @@ export interface DialogueEntry {
 
 export type StudyMode = 'explore' | 'flashcards' | 'quiz' | 'sounds';
 
+export type ExploreStatusFilter = 'all' | WordStatus | 'saved';
+export type FlashcardDeckScope = 'all' | 'due' | 'saved' | CategoryId;
+export type QuizModeType = 'meaning' | 'listening' | 'cloze';
+export type SoundsTab = 'rules' | 'dialogues';
+
+export interface SavedViewState {
+  mode: StudyMode;
+  explore: {
+    query: string;
+    category: 'all' | CategoryId;
+    level: 'all' | CefrLevel;
+    statusFilter: ExploreStatusFilter;
+    visibleLimit: number;
+    includeExampleInPlaylist: boolean;
+  };
+  flashcards: {
+    scope: FlashcardDeckScope;
+    level: 'all' | CefrLevel;
+    showPhoneticFront: boolean;
+    shadowMode: boolean;
+    index: number;
+  };
+  quiz: {
+    quizType: QuizModeType;
+    category: 'all' | CategoryId;
+    level: 'all' | CefrLevel;
+  };
+  sounds: {
+    tab: SoundsTab;
+    showEnglish: boolean;
+  };
+}
+
 export interface CategoryMeta {
   id: CategoryId;
   label: string;

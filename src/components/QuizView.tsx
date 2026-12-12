@@ -12,7 +12,8 @@ import {
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories';
 import { WORDS } from '../data/words';
 import type { SpeechBoundary } from '../lib/speech';
-import type { CategoryId, CefrLevel, WordEntry } from '../types/vocab';
+import { loadViewState, saveViewStatePatch } from '../lib/storage';
+import type { CategoryId, CefrLevel, QuizModeType, WordEntry } from '../types/vocab';
 import { HighlightedText } from './HighlightedText';
 
 interface QuizViewProps {
@@ -28,7 +29,7 @@ interface QuizViewProps {
   onRecordAnswer: (id: number, correct: boolean) => void;
 }
 
-type QuizType = 'meaning' | 'listening' | 'cloze';
+type QuizType = QuizModeType;
 
 interface QuizQuestion {
   target: WordEntry;
@@ -141,13 +142,24 @@ export function QuizView({
   onSpeak,
   onRecordAnswer,
 }: QuizViewProps) {
-  const [quizType, setQuizType] = useState<QuizType>('meaning');
-  const [category, setCategory] = useState<'all' | CategoryId>('all');
-  const [level, setLevel] = useState<'all' | CefrLevel>('all');
-  const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
-    buildQuestions(WORDS, 'meaning'),
+  const [initialQuizSetup] = useState(() => {
+    const saved = loadViewState().quiz;
+    const resolved = resolveQuizPool(saved.category, saved.level, saved.quizType);
+    return {
+      saved,
+      questions: buildQuestions(resolved.pool, saved.quizType),
+      notice: resolved.notice,
+    };
+  });
+  const [quizType, setQuizType] = useState<QuizType>(initialQuizSetup.saved.quizType);
+  const [category, setCategory] = useState<'all' | CategoryId>(
+    initialQuizSetup.saved.category,
   );
-  const [poolNotice, setPoolNotice] = useState<string | null>(null);
+  const [level, setLevel] = useState<'all' | CefrLevel>(initialQuizSetup.saved.level);
+  const [questions, setQuestions] = useState<QuizQuestion[]>(
+    initialQuizSetup.questions,
+  );
+  const [poolNotice, setPoolNotice] = useState<string | null>(initialQuizSetup.notice);
   const [qIndex, setQIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
@@ -155,6 +167,16 @@ export function QuizView({
   const [bestStreak, setBestStreak] = useState(0);
   const [missedWords, setMissedWords] = useState<WordEntry[]>([]);
   const [finished, setFinished] = useState(false);
+
+  useEffect(() => {
+    saveViewStatePatch({
+      quiz: {
+        quizType,
+        category,
+        level,
+      },
+    });
+  }, [quizType, category, level]);
 
   const resolvedPool = useMemo(
     () => resolveQuizPool(category, level, quizType),

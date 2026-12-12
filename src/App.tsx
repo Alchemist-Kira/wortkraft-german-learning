@@ -14,7 +14,14 @@ import {
   type SpeechBoundary,
 } from './lib/speech';
 import { computeNextReview, type ReviewRating } from './lib/srs';
-import { loadPrefs, loadProgress, savePrefs, saveProgress } from './lib/storage';
+import {
+  loadPrefs,
+  loadProgress,
+  loadViewState,
+  savePrefs,
+  saveProgress,
+  saveViewStatePatch,
+} from './lib/storage';
 import type { StudyMode, UserPrefs, WordProgress, WordStatus } from './types/vocab';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -43,7 +50,7 @@ function formatSpeechError(reason?: string): string {
 }
 
 export default function App() {
-  const [mode, setMode] = useState<StudyMode>('explore');
+  const [mode, setMode] = useState<StudyMode>(() => loadViewState().mode);
   const [progress, setProgress] = useState<Record<number, WordProgress>>(() =>
     loadProgress(),
   );
@@ -122,6 +129,10 @@ export default function App() {
   useEffect(() => {
     savePrefs(prefs);
   }, [prefs]);
+
+  useEffect(() => {
+    saveViewStatePatch({ mode });
+  }, [mode]);
 
   const masteredCount = useMemo(() => {
     let count = 0;

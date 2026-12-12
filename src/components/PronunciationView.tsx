@@ -10,7 +10,8 @@ import {
 import { DIALOGUES } from '../data/dialogues';
 import { PRONUNCIATION_RULES } from '../data/pronunciationRules';
 import type { SpeechBoundary } from '../lib/speech';
-import type { DialogueEntry } from '../types/vocab';
+import { loadViewState, saveViewStatePatch } from '../lib/storage';
+import type { DialogueEntry, SoundsTab } from '../types/vocab';
 import { HighlightedText } from './HighlightedText';
 
 interface PronunciationViewProps {
@@ -26,8 +27,6 @@ interface PronunciationViewProps {
   onStopSpeaking: () => void;
 }
 
-type SoundsTab = 'rules' | 'dialogues';
-
 export function PronunciationView({
   speechSupported,
   speakingKey,
@@ -35,11 +34,21 @@ export function PronunciationView({
   onSpeak,
   onStopSpeaking,
 }: PronunciationViewProps) {
-  const [tab, setTab] = useState<SoundsTab>('rules');
-  const [showEnglish, setShowEnglish] = useState(true);
+  const [initialSounds] = useState(() => loadViewState().sounds);
+  const [tab, setTab] = useState<SoundsTab>(initialSounds.tab);
+  const [showEnglish, setShowEnglish] = useState(initialSounds.showEnglish);
   const [playingDialogueId, setPlayingDialogueId] = useState<string | null>(null);
   const runIdRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    saveViewStatePatch({
+      sounds: {
+        tab,
+        showEnglish,
+      },
+    });
+  }, [tab, showEnglish]);
 
   const stopDialogue = useCallback(() => {
     runIdRef.current += 1;
