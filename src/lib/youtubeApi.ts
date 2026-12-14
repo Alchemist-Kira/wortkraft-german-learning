@@ -161,14 +161,34 @@ export async function fetchYouTubeTranscript(
     body = null;
   }
 
+function extractErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== 'object') return fallback;
+  const record = body as Record<string, unknown>;
+  if (typeof record.error === 'string' && record.error.trim()) {
+    return record.error.trim();
+  }
+  if (record.error && typeof record.error === 'object') {
+    const nested = record.error as Record<string, unknown>;
+    if (typeof nested.message === 'string' && nested.message.trim()) {
+      return nested.message.trim();
+    }
+  }
+  if (typeof record.message === 'string' && record.message.trim()) {
+    return record.message.trim();
+  }
+  return fallback;
+}
+
   if (!res.ok) {
-    const errBody = body as ApiErrorResponse | null;
+    const errBody = body as Partial<ApiErrorResponse> | null;
     throw new YouTubeApiError(
-      errBody?.error || `Transcript request failed (${res.status}).`,
-      errBody?.code || 'TRANSCRIPT_FETCH_FAILED',
+      extractErrorMessage(body, `Transcript request failed (${res.status}).`),
+      typeof errBody?.code === 'string' ? errBody.code : 'TRANSCRIPT_FETCH_FAILED',
       {
         status: res.status,
-        availableLanguages: errBody?.availableLanguages,
+        availableLanguages: Array.isArray(errBody?.availableLanguages)
+          ? errBody.availableLanguages
+          : undefined,
       },
     );
   }

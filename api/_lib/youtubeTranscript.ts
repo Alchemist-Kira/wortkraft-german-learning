@@ -2,8 +2,8 @@ import {
   alignEnglishCues,
   parseEnglishCues,
   parseYouTubeCaptions,
-} from '../../src/lib/youtubeTiming';
-import { parseYouTubeUrl } from '../../src/lib/youtubeUrl';
+} from '../../src/lib/youtubeTiming.js';
+import { parseYouTubeUrl } from '../../src/lib/youtubeUrl.js';
 import type {
   ApiErrorResponse,
   TranscriptPayload,

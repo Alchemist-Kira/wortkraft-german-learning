@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleWordLookupRequest } from './_lib/wordLookup';
+import { handleWordLookupRequest } from './_lib/wordLookup.js';
 
 function sendJson(
   res: ServerResponse,

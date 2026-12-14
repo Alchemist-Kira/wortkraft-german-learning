@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleYouTubeTranscriptRequest } from './_lib/youtubeTranscript';
+import { handleYouTubeTranscriptRequest } from './_lib/youtubeTranscript.js';
 
 function sendJson(
   res: ServerResponse,

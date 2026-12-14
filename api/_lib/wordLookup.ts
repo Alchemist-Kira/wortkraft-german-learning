@@ -1,10 +1,16 @@
-import { normalizeGermanToken } from '../../src/lib/wordMatcher';
-import { decodeHtmlEntities } from '../../src/lib/youtubeTiming';
+import { decodeHtmlEntities } from '../../src/lib/youtubeTiming.js';
 import type {
   ApiErrorResponse,
   WordLookupResult,
   WordMeaningEntry,
 } from '../../src/types/youtube';
+
+const EDGE_PUNCT_REGEX =
+  /^[\s"'„“”‚‘’«»‹›()[\]{}.,!?;:…–—-]+|[\s"'„“”‚‘’«»‹›()[\]{}.,!?;:…–—-]+$/g;
+
+function normalizeGermanToken(raw: string): string {
+  return raw.trim().replace(EDGE_PUNCT_REGEX, '').trim();
+}
 
 const MAX_CACHE_ENTRIES = 500;
 const CACHE_TTL_MS = 30 * 60 * 1000;
