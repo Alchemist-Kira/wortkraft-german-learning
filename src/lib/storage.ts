@@ -9,13 +9,19 @@ import type {
   SoundsTab,
   StudyMode,
   UserPrefs,
+  WatchTab,
   WordProgress,
 } from '../types/vocab';
+import type { RecentVideoEntry, VideoWordbookEntry } from '../types/youtube';
 
 const PROGRESS_KEY = 'wortkraft_v1_progress';
 const PREFS_KEY = 'wortkraft_v4_prefs';
 const VIEW_STATE_KEY = 'wortkraft_v1_view_state';
+const VIDEO_WORDBOOK_KEY = 'wortkraft_v1_video_vocab';
+const RECENT_VIDEOS_KEY = 'wortkraft_v1_recent_videos';
 const LEGACY_PREFS_KEYS = ['wortkraft_v3_prefs', 'wortkraft_v2_prefs'];
+const MAX_VIDEO_WORDBOOK = 500;
+const MAX_RECENT_VIDEOS = 12;
 
 export const DEFAULT_PREFS: UserPrefs = {
   theme: 'cream',
@@ -121,9 +127,24 @@ export const DEFAULT_VIEW_STATE: SavedViewState = {
     tab: 'rules',
     showEnglish: true,
   },
+  watch: {
+    lastVideoUrl: '',
+    playbackRate: 1.0,
+    showEnglish: true,
+    followPlayback: true,
+    highlightVocab: true,
+    autoPauseOnWordClick: false,
+    activeTab: 'transcript',
+  },
 };
 
-const VALID_MODES = new Set<StudyMode>(['explore', 'flashcards', 'quiz', 'sounds']);
+const VALID_MODES = new Set<StudyMode>([
+  'explore',
+  'flashcards',
+  'quiz',
+  'sounds',
+  'watch',
+]);
 const VALID_LEVELS = new Set<'all' | CefrLevel>(['all', 'A1', 'A2', 'B1']);
 const VALID_CATEGORIES = new Set<'all' | CategoryId>([
   'all',
@@ -144,6 +165,7 @@ const VALID_FLASHCARD_SCOPES = new Set<FlashcardDeckScope>([
 ]);
 const VALID_QUIZ_TYPES = new Set<QuizModeType>(['meaning', 'listening', 'cloze']);
 const VALID_SOUNDS_TABS = new Set<SoundsTab>(['rules', 'dialogues']);
+const VALID_WATCH_TABS = new Set<WatchTab>(['transcript', 'vocab', 'cloze']);
 
 let cachedViewState: SavedViewState | null = null;
 
@@ -154,6 +176,7 @@ function cloneViewState(state: SavedViewState): SavedViewState {
     flashcards: { ...state.flashcards },
     quiz: { ...state.quiz },
     sounds: { ...state.sounds },
+    watch: { ...state.watch },
   };
 }
 
@@ -232,6 +255,36 @@ function sanitizeViewState(raw: unknown): SavedViewState {
     }
   }
 
+  if (obj.watch && typeof obj.watch === 'object') {
+    const w = obj.watch;
+    if (typeof w.lastVideoUrl === 'string') {
+      base.watch.lastVideoUrl = w.lastVideoUrl.slice(0, 500);
+    }
+    if (
+      typeof w.playbackRate === 'number' &&
+      Number.isFinite(w.playbackRate) &&
+      w.playbackRate >= 0.5 &&
+      w.playbackRate <= 2.0
+    ) {
+      base.watch.playbackRate = w.playbackRate;
+    }
+    if (typeof w.showEnglish === 'boolean') {
+      base.watch.showEnglish = w.showEnglish;
+    }
+    if (typeof w.followPlayback === 'boolean') {
+      base.watch.followPlayback = w.followPlayback;
+    }
+    if (typeof w.highlightVocab === 'boolean') {
+      base.watch.highlightVocab = w.highlightVocab;
+    }
+    if (typeof w.autoPauseOnWordClick === 'boolean') {
+      base.watch.autoPauseOnWordClick = w.autoPauseOnWordClick;
+    }
+    if (w.activeTab && VALID_WATCH_TABS.has(w.activeTab)) {
+      base.watch.activeTab = w.activeTab;
+    }
+  }
+
   return base;
 }
 
@@ -251,7 +304,16 @@ export function loadViewState(): SavedViewState {
   }
 }
 
-export function saveViewStatePatch(patch: Partial<SavedViewState>): void {
+export type ViewStatePatch = {
+  mode?: StudyMode;
+  explore?: Partial<SavedViewState['explore']>;
+  flashcards?: Partial<SavedViewState['flashcards']>;
+  quiz?: Partial<SavedViewState['quiz']>;
+  sounds?: Partial<SavedViewState['sounds']>;
+  watch?: Partial<SavedViewState['watch']>;
+};
+
+export function saveViewStatePatch(patch: ViewStatePatch): void {
   const current = loadViewState();
   const next = sanitizeViewState({
     ...current,
@@ -262,10 +324,78 @@ export function saveViewStatePatch(patch: Partial<SavedViewState>): void {
       : current.flashcards,
     quiz: patch.quiz ? { ...current.quiz, ...patch.quiz } : current.quiz,
     sounds: patch.sounds ? { ...current.sounds, ...patch.sounds } : current.sounds,
+    watch: patch.watch ? { ...current.watch, ...patch.watch } : current.watch,
   });
   cachedViewState = next;
   try {
     window.localStorage.setItem(VIEW_STATE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+export function loadVideoWordbook(): VideoWordbookEntry[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(VIDEO_WORDBOOK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is VideoWordbookEntry =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as VideoWordbookEntry).key === 'string' &&
+          typeof (item as VideoWordbookEntry).word === 'string' &&
+          typeof (item as VideoWordbookEntry).meaning === 'string' &&
+          typeof (item as VideoWordbookEntry).videoId === 'string' &&
+          typeof (item as VideoWordbookEntry).timestampMs === 'number' &&
+          typeof (item as VideoWordbookEntry).savedAt === 'number',
+      )
+      .slice(0, MAX_VIDEO_WORDBOOK);
+  } catch {
+    return [];
+  }
+}
+
+export function saveVideoWordbook(entries: VideoWordbookEntry[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const bounded = entries.slice(0, MAX_VIDEO_WORDBOOK);
+    window.localStorage.setItem(VIDEO_WORDBOOK_KEY, JSON.stringify(bounded));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+export function loadRecentVideos(): RecentVideoEntry[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(RECENT_VIDEOS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is RecentVideoEntry =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as RecentVideoEntry).videoId === 'string' &&
+          typeof (item as RecentVideoEntry).title === 'string' &&
+          typeof (item as RecentVideoEntry).loadedAt === 'number',
+      )
+      .slice(0, MAX_RECENT_VIDEOS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentVideos(entries: RecentVideoEntry[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const bounded = entries.slice(0, MAX_RECENT_VIDEOS);
+    window.localStorage.setItem(RECENT_VIDEOS_KEY, JSON.stringify(bounded));
   } catch {
     // Ignore storage quota or private browsing errors
   }

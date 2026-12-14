@@ -87,12 +87,13 @@ export interface DialogueEntry {
   lines: DialogueLine[];
 }
 
-export type StudyMode = 'explore' | 'flashcards' | 'quiz' | 'sounds';
+export type StudyMode = 'explore' | 'flashcards' | 'quiz' | 'sounds' | 'watch';
 
 export type ExploreStatusFilter = 'all' | WordStatus | 'saved';
 export type FlashcardDeckScope = 'all' | 'due' | 'saved' | CategoryId;
 export type QuizModeType = 'meaning' | 'listening' | 'cloze';
 export type SoundsTab = 'rules' | 'dialogues';
+export type WatchTab = 'transcript' | 'vocab' | 'cloze';
 
 export interface SavedViewState {
   mode: StudyMode;
@@ -119,6 +120,15 @@ export interface SavedViewState {
   sounds: {
     tab: SoundsTab;
     showEnglish: boolean;
+  };
+  watch: {
+    lastVideoUrl: string;
+    playbackRate: number;
+    showEnglish: boolean;
+    followPlayback: boolean;
+    highlightVocab: boolean;
+    autoPauseOnWordClick: boolean;
+    activeTab: WatchTab;
   };
 }
 

@@ -5,6 +5,7 @@ import { FlashcardView } from './components/FlashcardView';
 import { Header } from './components/Header';
 import { PronunciationView } from './components/PronunciationView';
 import { QuizView } from './components/QuizView';
+import { WatchView } from './components/WatchView';
 import { WORDS } from './data/words';
 import {
   isSpeechSupported,
@@ -73,6 +74,10 @@ export default function App() {
   );
   const speakingKeyRef = useRef<string | null>(null);
   speakingKeyRef.current = speakingKey;
+  const pauseWatchVideoRef = useRef<(() => void) | null>(null);
+  const handleRegisterWatchPause = useCallback((pauseFn: (() => void) | null) => {
+    pauseWatchVideoRef.current = pauseFn;
+  }, []);
   const speechSupported = useMemo(() => isSpeechSupported(), []);
 
   useEffect(() => {
@@ -143,6 +148,7 @@ export default function App() {
   }, [progress]);
 
   const handleModeChange = useCallback((nextMode: StudyMode) => {
+    pauseWatchVideoRef.current?.();
     stopSpeaking();
     setSpeakingKey(null);
     setSpeakingBoundary(null);
@@ -176,6 +182,7 @@ export default function App() {
         return;
       }
       setSpeakingBoundary(null);
+      pauseWatchVideoRef.current?.();
       const rate = speed === 'slow' ? prefs.slowRate : prefs.normalRate;
       speakGerman(text, {
         rate,
@@ -440,6 +447,19 @@ export default function App() {
             speakingBoundary={speakingBoundary}
             onSpeak={handleSpeak}
             onStopSpeaking={handleStopSpeaking}
+          />
+        ) : null}
+
+        {mode === 'watch' ? (
+          <WatchView
+            progress={progress}
+            speakingKey={speakingKey}
+            speechSupported={speechSupported}
+            onSpeak={handleSpeak}
+            onStopSpeaking={handleStopSpeaking}
+            onToggleSave={handleToggleSave}
+            onCycleStatus={handleCycleStatus}
+            onRegisterPause={handleRegisterWatchPause}
           />
         ) : null}
       </main>

@@ -6,6 +6,7 @@ import {
   DownloadSimple,
   Exam,
   Moon,
+  PlayCircle,
   SlidersHorizontal,
   SpeakerHigh,
   Sun,
@@ -42,6 +43,7 @@ const NAV_ITEMS: Array<{
   { id: 'flashcards', label: 'Flashcards', mobileLabel: 'Cards', Icon: Cards },
   { id: 'quiz', label: 'Quiz', mobileLabel: 'Quiz', Icon: Exam },
   { id: 'sounds', label: 'Sounds', mobileLabel: 'Sounds', Icon: Waveform },
+  { id: 'watch', label: 'Watch', mobileLabel: 'Watch', Icon: PlayCircle },
 ];
 
 const NORMAL_SPEED_PRESETS: Array<{ value: number; label: string }> = [
@@ -105,7 +107,7 @@ export function Header({
               <span className="block text-sm font-bold tracking-wide text-[var(--text-primary)]">
                 ESZETT
               </span>
-              <span className="hidden text-xs text-[var(--text-secondary)] sm:block">
+              <span className="hidden text-xs text-[var(--text-secondary)] lg:block">
                 German Language App
               </span>
             </div>
@@ -114,7 +116,7 @@ export function Header({
           {/* Desktop Navigation Tabs */}
           <nav
             aria-label="Study modes"
-            className="hidden items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1 md:flex"
+            className="hidden items-center gap-0.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1 md:flex lg:gap-1"
           >
             {NAV_ITEMS.map(({ id, label, Icon }) => {
               const active = mode === id;
@@ -124,7 +126,7 @@ export function Header({
                   type="button"
                   onClick={() => onModeChange(id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`pressable flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
+                  className={`pressable flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium lg:px-3 lg:text-sm ${
                     active
                       ? 'bg-[var(--bg-card)] text-[var(--accent-text)] shadow-xs'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -160,10 +162,11 @@ export function Header({
                 type="button"
                 onClick={onInstallApp}
                 aria-label="Install ESZETT app"
-                className="pressable flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] sm:px-3"
+                title="Install ESZETT app"
+                className="pressable flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] lg:px-3"
               >
                 <DownloadSimple size={15} weight="bold" />
-                <span className="hidden sm:inline">Install</span>
+                <span className="hidden lg:inline">Install</span>
               </button>
             ) : null}
 
@@ -185,14 +188,15 @@ export function Header({
               }}
               aria-expanded={open}
               aria-label="Voice and app settings"
-              className={`pressable flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium sm:px-3 ${
+              title="Voice and app settings"
+              className={`pressable flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium lg:px-3 ${
                 open
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
                   : 'border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               <SlidersHorizontal size={16} />
-              <span className="hidden sm:inline">Voice</span>
+              <span className="hidden lg:inline">Voice</span>
             </button>
           </div>
         </div>
@@ -433,7 +437,7 @@ export function Header({
         aria-label="Mobile navigation"
         className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-default)] bg-[var(--bg-header)] backdrop-blur-md md:hidden"
       >
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-5">
           {NAV_ITEMS.map(({ id, mobileLabel, Icon }) => {
             const active = mode === id;
             return (
