@@ -813,6 +813,43 @@ export function WatchView({
     transcript,
   ]);
 
+function renderSyncedTranslation(
+  text: string,
+  activeWordInSegIdx: number,
+  totalWordsInSegment: number,
+) {
+  if (activeWordInSegIdx < 0 || totalWordsInSegment <= 0) {
+    return text;
+  }
+  const tokens = text.split(/(\s+)/);
+  const wordTokenPositions: number[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] && !/^\s+$/.test(tokens[i])) {
+      wordTokenPositions.push(i);
+    }
+  }
+  if (wordTokenPositions.length === 0) return text;
+  const ratio = activeWordInSegIdx / Math.max(1, totalWordsInSegment);
+  const targetPos =
+    wordTokenPositions[
+      Math.min(
+        wordTokenPositions.length - 1,
+        Math.floor(ratio * wordTokenPositions.length),
+      )
+    ];
+  return tokens.map((tok, idx) =>
+    idx === targetPos ? (
+      <span key={idx} className="speech-word-active px-0.5">
+        {tok}
+      </span>
+    ) : (
+      <span key={idx}>{tok}</span>
+    ),
+  );
+}
+
+  const autoTranslatedKeysRef = useRef<Set<string>>(new Set());
+
   const handleTranslateLine = useCallback(async (segment: TranscriptSegment) => {
     setLineTranslations((prev) => ({
       ...prev,
@@ -838,6 +875,24 @@ export function WatchView({
       }));
     }
   }, []);
+
+  // Auto-translate the active line and next 2 upcoming lines when English is enabled
+  useEffect(() => {
+    if (!showEnglish || !transcript || transcript.segments.length === 0) return;
+    const activeSegIdx =
+      activeWordIndex >= 0
+        ? (transcript.flatWords[activeWordIndex]?.segmentIndex ?? 0)
+        : 0;
+    const windowEnd = Math.min(transcript.segments.length - 1, activeSegIdx + 2);
+    for (let idx = activeSegIdx; idx <= windowEnd; idx += 1) {
+      const seg = transcript.segments[idx];
+      if (!seg || seg.isNonSpeech || seg.englishText) continue;
+      const cacheKey = `${transcript.videoId}:${seg.index}`;
+      if (autoTranslatedKeysRef.current.has(cacheKey)) continue;
+      autoTranslatedKeysRef.current.add(cacheKey);
+      void handleTranslateLine(seg);
+    }
+  }, [showEnglish, transcript, activeWordIndex, handleTranslateLine]);
 
   // Video Wordbook helpers
   const wordbookKeySet = useMemo(
@@ -1326,18 +1381,45 @@ export function WatchView({
               ) : null}
 
               {/* Active line preview bar on smaller viewports */}
-              {activeWordSegment ? (
-                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-xs lg:hidden">
-                  <p className="font-medium text-[var(--text-primary)]">
-                    {activeWordSegment.text}
-                  </p>
-                  {showEnglish && activeWordSegment.englishText ? (
-                    <p className="mt-0.5 text-[var(--text-secondary)]">
-                      {activeWordSegment.englishText}
+              {activeWordSegment ? (() => {
+                const activeWordInSegIdx = activeWordSegment.words.findIndex(
+                  (w) => w.index === activeWordIndex,
+                );
+                const previewEnglish =
+                  activeWordSegment.englishText ||
+                  (lineTranslations[activeWordSegment.index]?.status === 'ready'
+                    ? lineTranslations[activeWordSegment.index]?.text
+                    : undefined);
+                return (
+                  <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2 text-xs lg:hidden">
+                    <p className="font-medium leading-relaxed text-[var(--text-primary)]">
+                      {activeWordSegment.words.map((word, wIdx) => (
+                        <span key={word.id}>
+                          {wIdx > 0 ? ' ' : ''}
+                          <span
+                            className={
+                              word.index === activeWordIndex
+                                ? 'speech-word-active px-0.5'
+                                : undefined
+                            }
+                          >
+                            {word.text}
+                          </span>
+                        </span>
+                      ))}
                     </p>
-                  ) : null}
-                </div>
-              ) : null}
+                    {showEnglish && previewEnglish ? (
+                      <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                        {renderSyncedTranslation(
+                          previewEnglish,
+                          activeWordInSegIdx,
+                          activeWordSegment.words.length,
+                        )}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })() : null}
             </div>
 
             {/* Word Meaning Inspector */}
@@ -1884,21 +1966,33 @@ export function WatchView({
                               })}
                             </p>
 
-                            {/* English Subtitle or On-Demand Line Translation */}
-                            {showEnglish && !segment.isNonSpeech ? (
-                              segment.englishText ? (
-                                <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                                  {segment.englishText}
-                                </p>
-                              ) : lineTrans?.status === 'ready' && lineTrans.text ? (
-                                <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                                  {lineTrans.text}
-                                </p>
-                              ) : lineTrans?.status === 'error' ? (
-                                <p className="mt-1 text-[11px] text-[var(--danger-text)]">
-                                  {lineTrans.error}
-                                </p>
-                              ) : (
+                            {/* English Subtitle or Auto-Translated Line with Synced Highlight */}
+                            {showEnglish && !segment.isNonSpeech ? (() => {
+                              const activeWordInSegIdx = segment.words.findIndex(
+                                (w) => w.index === activeWordIndex,
+                              );
+                              const resolvedEnglish =
+                                segment.englishText ||
+                                (lineTrans?.status === 'ready' ? lineTrans.text : undefined);
+                              if (resolvedEnglish) {
+                                return (
+                                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                                    {renderSyncedTranslation(
+                                      resolvedEnglish,
+                                      activeWordInSegIdx,
+                                      segment.words.length,
+                                    )}
+                                  </p>
+                                );
+                              }
+                              if (lineTrans?.status === 'error') {
+                                return (
+                                  <p className="mt-1 text-[11px] text-[var(--danger-text)]">
+                                    {lineTrans.error}
+                                  </p>
+                                );
+                              }
+                              return (
                                 <button
                                   type="button"
                                   disabled={lineTrans?.status === 'loading'}
@@ -1912,8 +2006,8 @@ export function WatchView({
                                       : 'Translate line'}
                                   </span>
                                 </button>
-                              )
-                            ) : null}
+                              );
+                            })() : null}
                           </div>
 
                           {isSegLooped ? (
